@@ -44,6 +44,16 @@ ALTER TABLE ad_accounts
 ALTER TABLE campaigns
     ADD COLUMN daily_budget_micros bigint CHECK (daily_budget_micros >= 0);
 
+-- 0001's unique key treated NULL campaign_id as distinct, so account-level duplicates may
+-- exist. Keep the oldest; drop the rest unless a proposal references them (then the
+-- constraint below fails loudly and needs a manual merge).
+DELETE FROM anomalies x
+ USING anomalies keep
+ WHERE x.campaign_id IS NULL AND keep.campaign_id IS NULL
+   AND x.tenant_id = keep.tenant_id AND x.account_id = keep.account_id
+   AND x.rule_id = keep.rule_id AND x.window_from = keep.window_from AND x.window_to = keep.window_to
+   AND (keep.detected_at, keep.id) < (x.detected_at, x.id)
+   AND NOT EXISTS (SELECT 1 FROM proposals pr WHERE pr.tenant_id = x.tenant_id AND pr.anomaly_id = x.id);
 ALTER TABLE anomalies
     DROP CONSTRAINT anomalies_tenant_id_account_id_rule_id_campaign_id_window_f_key;
 ALTER TABLE anomalies

@@ -75,6 +75,7 @@ def run_detection(
         zone = ZoneInfo(tz)
         currency = acct["currency_code"].strip()
         data_through = fresh["data_through"]
+        covered = tuple(fresh["covered_ranges"])
         per_campaign: dict[uuid.UUID, dict[date, DayPoint]] = defaultdict(dict)
         acct_points: dict[date, list] = defaultdict(list)
         for r in rows:
@@ -84,7 +85,7 @@ def run_detection(
             acct_points[r["date_local"]].append(p)
         series = [
             Series(per_campaign.get(c["id"], {}), data_through, currency, tz,
-                   c["provider_campaign_id"], c["daily_budget_micros"])
+                   c["provider_campaign_id"], c["daily_budget_micros"], covered)
             for c in campaigns
         ]
         series.append(Series(
@@ -92,7 +93,7 @@ def run_detection(
                          sum(p.clicks for p in ps), tuple(i for p in ps for i in p.row_ids),
                          min((p.fetched_on for p in ps if p.fetched_on), default=None))
              for d, ps in acct_points.items()},
-            data_through, currency, tz, None, None))
+            data_through, currency, tz, None, None, covered))
         campaign_uuid = {c["provider_campaign_id"]: c["id"] for c in campaigns}
 
         ctx = Context(as_of=as_of, is_stale=fresh["is_stale"],
