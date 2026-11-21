@@ -1,0 +1,51 @@
+"""Runtime configuration.
+
+Secrets are never read into this object. Only *references* (e.g. `env://NAME`)
+are stored; resolving them is the job of a secret provider at call time.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MOSAIC_", env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg:///mosaic_control_plane"
+    # Schema the app works in (tests use an isolated schema).
+    db_schema: str = "public"
+    # Non-owner role the app switches to per transaction so PostgreSQL RLS applies.
+    # Empty = no SET ROLE (only app-level tenant filters protect you).
+    db_app_role: str = "mosaic_app"
+
+    # DEV ONLY: trust X-Tenant-Id / X-User-Id headers as identity. Anyone who knows a
+    # valid id pair can act as that user, so this must stay off outside localhost.
+    # Real authentication (OIDC/session) is W5.
+    dev_header_auth: bool = False
+
+    # Which connector the API uses. Only "mock" is wired in W1.
+    ads_connector: str = "mock"
+
+    # Hard safety switch. The MVP refuses to start if this is anything but false.
+    write_enabled: bool = False
+
+    # Conversions/conversion value get restated for past days; re-fetch this many days.
+    conversion_lookback_days: int = 14
+
+    @field_validator("write_enabled")
+    @classmethod
+    def _writes_must_stay_off(cls, v: bool) -> bool:
+        if v:
+            raise ValueError(
+                "MOSAIC_WRITE_ENABLED=true is not allowed in the MVP. "
+                "Write paths require a separate approved P1 change."
+            )
+        return v
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
