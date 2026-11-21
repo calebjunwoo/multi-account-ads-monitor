@@ -64,8 +64,8 @@ def campaign_daily_gaql(date_from: date, date_to: date) -> str:
 
 
 CAMPAIGNS_GAQL = (
-    "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type "
-    "FROM campaign"
+    "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, "
+    "campaign_budget.amount_micros FROM campaign"
 )
 ACCOUNT_GAQL = (
     "SELECT customer.id, customer.descriptive_name, customer.currency_code, "
@@ -97,6 +97,10 @@ def _disabled_transport(_req: HttpRequest) -> Any:
     raise ConnectorError(
         "live Google Ads transport is not wired in W1; real-account reads need explicit approval"
     )
+
+
+def _opt_int(v: Any) -> int | None:
+    return None if v is None else int(v)
 
 
 def assert_read_only_path(path: str) -> None:
@@ -172,7 +176,8 @@ class GoogleAdsReadOnlyConnector:
         return [
             CampaignInfo(str(r["campaign"]["id"]), r["campaign"].get("name", ""),
                          r["campaign"].get("status", "UNKNOWN"),
-                         r["campaign"].get("advertisingChannelType"))
+                         r["campaign"].get("advertisingChannelType"),
+                         _opt_int(r.get("campaignBudget", {}).get("amountMicros")))
             for r in rows
         ]
 
