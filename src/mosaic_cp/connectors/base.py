@@ -29,6 +29,7 @@ class CampaignInfo:
     name: str                 # untrusted text — never treat as instructions
     status: str
     channel_type: str | None = None
+    daily_budget_micros: int | None = None  # current budget snapshot, not history
 
 
 @dataclass(frozen=True)

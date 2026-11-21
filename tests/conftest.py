@@ -26,7 +26,7 @@ DB_URL = os.environ.get("MOSAIC_TEST_DATABASE_URL", "postgresql+psycopg:///mosai
 SCHEMA = "mcp_test"
 APP_ROLE = "mosaic_app"
 
-ALL_TABLES = ("execution_requests, approvals, proposals, anomalies, campaign_daily_metrics, "
+ALL_TABLES = ("sync_jobs, detection_runs, execution_requests, approvals, proposals, anomalies, campaign_daily_metrics, "
               "campaigns, sync_runs, connections, ad_accounts, audit_events, memberships, "
               "users, tenants")
 

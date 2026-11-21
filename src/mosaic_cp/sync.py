@@ -29,6 +29,9 @@ from mosaic_cp.db import tenant_tx
 from mosaic_cp.errors import ConnectorError, DataValidationError, TenantScopeError
 
 Q6 = Decimal("0.000001")
+
+# error_code -> ad_accounts.sync_health
+_HEALTH = {"RATE_LIMITED": "rate_limited", "AUTH_EXPIRED": "auth_expired"}
 RUN_LEASE_SQL = "interval '30 minutes'"
 
 
@@ -135,6 +138,14 @@ def _fail(engine, app_role, tenant_id, run_id, attempt, code, detail, retryable)
             {"c": code, "d": detail[:1000], "r": retryable, "t": tenant_id, "id": run_id,
              "n": attempt},
         )
+        health = _HEALTH.get(code, "retrying" if retryable else "failing")
+        conn.execute(
+            text("""UPDATE ad_accounts SET sync_health = :h, last_error_code = :c,
+                        last_error_at = now()
+                    WHERE tenant_id = :t AND id = (SELECT account_id FROM sync_runs
+                                                   WHERE tenant_id = :t AND id = :id)"""),
+            {"h": health, "c": code, "t": tenant_id, "id": run_id},
+        )
         audit.append_event(conn, tenant_id=tenant_id, actor_type="system", actor_id="sync",
                            event_type="sync.failed", resource_type="sync_run",
                            resource_id=str(run_id),
@@ -221,17 +232,20 @@ def run_sync(
                 c = names.get(cid)
                 id_map[cid] = conn.execute(
                     text("""INSERT INTO campaigns (tenant_id, account_id, provider_campaign_id,
-                                name, status, channel_type)
-                            VALUES (:t, :a, :p, :n, :s, :ch)
+                                name, status, channel_type, daily_budget_micros)
+                            VALUES (:t, :a, :p, :n, :s, :ch, :b)
                             ON CONFLICT (tenant_id, account_id, provider_campaign_id) DO UPDATE
                               SET name = COALESCE(EXCLUDED.name, campaigns.name),
                                   status = COALESCE(EXCLUDED.status, campaigns.status),
                                   channel_type = COALESCE(EXCLUDED.channel_type, campaigns.channel_type),
+                                  daily_budget_micros = COALESCE(EXCLUDED.daily_budget_micros,
+                                                                 campaigns.daily_budget_micros),
                                   last_seen_at = now()
                             RETURNING id"""),
                     {"t": tenant_id, "a": account_id, "p": cid,
                      "n": c.name if c else None, "s": c.status if c else None,
-                     "ch": c.channel_type if c else None},
+                     "ch": c.channel_type if c else None,
+                     "b": c.daily_budget_micros if c else None},
                 ).scalar_one()
 
             # Lock what is already stored for this window, then decide per row.
@@ -280,6 +294,11 @@ def run_sync(
                 {"f": len(rows), "i": inserted, "u": updated, "n": unchanged, "st": stale,
                  "t": tenant_id, "id": run_id,
                  "cursor": audit.canonical({"last_date": date_to.isoformat()})},
+            )
+            conn.execute(
+                text("""UPDATE ad_accounts SET sync_health = 'ok', last_success_at = now()
+                        WHERE tenant_id = :t AND id = :a"""),
+                {"t": tenant_id, "a": account_id},
             )
             audit.append_event(conn, tenant_id=tenant_id, actor_type="system", actor_id=actor_id,
                                event_type="sync.succeeded", resource_type="sync_run",

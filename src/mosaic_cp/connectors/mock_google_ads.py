@@ -111,9 +111,9 @@ def sample_connector() -> MockGoogleAdsConnector:
     la = AccountInfo("9876543210", "Demo US Shop", "USD", "America/Los_Angeles")
     c.add_account(seoul, managers={"1112223333"})
     c.add_account(la)
-    c.add_campaign(seoul.customer_id, CampaignInfo("111", "Search - Brand", "ENABLED", "SEARCH"))
-    c.add_campaign(seoul.customer_id, CampaignInfo("112", "PMax - All", "ENABLED", "PERFORMANCE_MAX"))
-    c.add_campaign(la.customer_id, CampaignInfo("211", "Search - Generic", "ENABLED", "SEARCH"))
+    c.add_campaign(seoul.customer_id, CampaignInfo("111", "Search - Brand", "ENABLED", "SEARCH", 60_000_000_000))
+    c.add_campaign(seoul.customer_id, CampaignInfo("112", "PMax - All", "ENABLED", "PERFORMANCE_MAX", 32_000_000_000))
+    c.add_campaign(la.customer_id, CampaignInfo("211", "Search - Generic", "ENABLED", "SEARCH", 100_000_000))
     for day in range(1, 8):
         d = date(2026, 11, day)
         c.put_row(CampaignDailyRow(seoul.customer_id, "111", d, 52_000_000_000, 4000, 180,
