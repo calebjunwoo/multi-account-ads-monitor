@@ -160,3 +160,14 @@ ID 쌍만 알면 사칭 가능하므로 localhost 전용. 실제 인증(OIDC/세
 
 ### CI
 `.github/workflows/ci.yml`: ruff, mypy, 마이그레이션 왕복, pytest(PostgreSQL 17 서비스, Python 3.13).
+
+### 2차 검토 (W2/W3, 2026-11-21)
+GPT(codex exec, read-only)에 W2/W3 변경분 검토를 맡겨 8건을 받았고, 확인 후 전부 수정했다(`tests/test_review2_fixes.py`):
+1. 회수된 작업·재시도된 sync_run을 이전 워커/시도가 덮어쓰던 문제 → `locked_by + attempts`, `sync_runs.attempt` 소유권 확인, 밀려난 시도는 `superseded`.
+2. `data_through`를 마지막 행 날짜로 잡아 0활동 날을 "데이터 없음"으로 보던 문제 → 성공한 sync_runs의 **수집 범위**(`covered_ranges`)로 판단, 범위 밖은 `MISSING_DATA`.
+3. 비교 구간 비용 0 → 0으로 나누기 → `INSUFFICIENT_SAMPLE` 보류.
+4. 0001 시절 계정 단위 중복 anomaly가 있으면 0002가 실패 → 마이그레이션에서 중복 정리(proposal이 참조하면 정리하지 않고 실패).
+5. 중지/연결 해제 계정의 대기 작업 실행 → 선점 시 계정 상태 확인.
+6. 전환 지연 검사가 현재 구간만 보던 문제 → 비교 구간까지 검사.
+7. 백오프·잠금 시각을 순회 시작 시각으로 계산 → 선점/실패 시점의 시계 사용.
+8. 예산 사용률을 반올림 후 비교 → 정확한 값으로 비교하고 표시할 때만 반올림.

@@ -100,7 +100,7 @@ curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" "localhost:8791/api/v1
 ### 최근 결과 (2026-11-21, Python 3.15.2, PostgreSQL 18.7)
 
 ```text
-157 passed, 1 warning
+167 passed, 1 warning
 ruff check: All checks passed!   mypy: Success: no issues found in 21 source files
 ```
 
@@ -116,6 +116,7 @@ ruff check: All checks passed!   mypy: Success: no issues found in 21 source fil
 | `test_schema.py` | 13 | FORCE RLS + `tenant_id NOT NULL`, `cost_micros BIGINT`, 시크릿 참조 제약, 0 전환 CPA = NULL, 감사 로그 append-only·변조 탐지, 마이그레이션 왕복 |
 | `test_google_ads_connector.py` | 10 | `login-customer-id`(헤더) vs `customer_id`(URL), 비밀 헤더 마스킹, 네트워크 미사용, 버전 pin 강제 |
 | `test_review_fixes.py` | 10 | 1차 GPT 검토로 고친 10건의 회귀 테스트 |
+| `test_review2_fixes.py` | 10 | 2차 GPT 검토(W2/W3)로 고친 8건의 회귀 테스트 |
 | `test_api.py` | 9 | 역할 검사, 단위·통화·타임존 표기, `cpa_micros: null`, 타 테넌트 403/404, 실행 엔드포인트 403 |
 | `test_money_time.py` | 5 | CPA null, micros 정수 연산, 계정 타임존별 날짜 |
 

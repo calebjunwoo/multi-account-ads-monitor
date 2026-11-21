@@ -128,16 +128,22 @@ def _start_run(conn, tenant_id, account_id, key, date_from, date_to, connector
     return None, existing["id"], attempt
 
 
+class _Superseded(Exception):
+    pass
+
+
 def _fail(engine, app_role, tenant_id, run_id, attempt, code, detail, retryable) -> SyncResult:
     with tenant_tx(engine, tenant_id, app_role) as conn:
         # Only the attempt that owns the run may close it.
-        conn.execute(
+        owned = conn.execute(
             text("""UPDATE sync_runs SET status = 'failed', ended_at = now(), error_code = :c,
                         error_detail = :d, retryable = :r
                     WHERE tenant_id = :t AND id = :id AND attempt = :n AND status = 'running'"""),
             {"c": code, "d": detail[:1000], "r": retryable, "t": tenant_id, "id": run_id,
              "n": attempt},
-        )
+        ).rowcount
+        if not owned:  # another attempt took the run over; leave its state alone
+            return SyncResult(run_id, "superseded", attempt, error_code=code)
         health = _HEALTH.get(code, "retrying" if retryable else "failing")
         conn.execute(
             text("""UPDATE ad_accounts SET sync_health = :h, last_error_code = :c,
@@ -285,16 +291,18 @@ def run_sync(
                     conn.execute(_UPDATE_METRIC, params)
                     updated += 1
 
-            conn.execute(
+            finished = conn.execute(
                 text("""UPDATE sync_runs SET status = 'succeeded', ended_at = now(),
                             rows_fetched = :f, rows_inserted = :i, rows_updated = :u,
                             rows_unchanged = :n, rows_stale = :st,
                             cursor = CAST(:cursor AS jsonb)
-                        WHERE tenant_id = :t AND id = :id"""),
+                        WHERE tenant_id = :t AND id = :id AND attempt = :att AND status = 'running'"""),
                 {"f": len(rows), "i": inserted, "u": updated, "n": unchanged, "st": stale,
-                 "t": tenant_id, "id": run_id,
+                 "t": tenant_id, "id": run_id, "att": attempt,
                  "cursor": audit.canonical({"last_date": date_to.isoformat()})},
-            )
+            ).rowcount
+            if not finished:
+                raise _Superseded()
             conn.execute(
                 text("""UPDATE ad_accounts SET sync_health = 'ok', last_success_at = now()
                         WHERE tenant_id = :t AND id = :a"""),
@@ -306,6 +314,8 @@ def run_sync(
                                payload={"fetched": len(rows), "inserted": inserted,
                                         "updated": updated, "unchanged": unchanged,
                                         "stale": stale, "attempt": attempt})
+    except _Superseded:  # rolled back: a newer attempt owns this run
+        return SyncResult(run_id, "superseded", attempt)
     except Exception as exc:  # DB error -> nothing from this batch was written
         return _fail(engine, app_role, tenant_id, run_id, attempt, "DB_WRITE_FAILED",
                      f"{type(exc).__name__}: {exc}"[:500], True)
