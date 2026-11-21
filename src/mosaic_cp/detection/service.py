@@ -102,9 +102,9 @@ def run_detection(
 
         new_ids: list[uuid.UUID] = []
         results = []
-        for s, r in evaluated:
-            results.append(r.evidence)
-            if r.decision != "fire":
+        for s, res in evaluated:
+            results.append(res.evidence)
+            if res.decision != "fire":
                 continue
             aid = conn.execute(
                 text("""INSERT INTO anomalies (tenant_id, account_id, campaign_id, rule_id, rule_version,
@@ -115,11 +115,11 @@ def run_detection(
                         RETURNING id"""),
                 {"t": tenant_id, "a": account_id,
                  "c": campaign_uuid.get(s.campaign_id) if s.campaign_id else None,
-                 "rule": r.rule_id, "ver": r.evidence["rule_version"],
-                 "wf": r.window[0], "wt": r.window[1],
-                 "bf": r.baseline[0] if r.baseline else None,
-                 "bt": r.baseline[1] if r.baseline else None,
-                 "sev": r.severity, "ev": audit.canonical(r.evidence)},
+                 "rule": res.rule_id, "ver": res.evidence["rule_version"],
+                 "wf": res.window[0], "wt": res.window[1],
+                 "bf": res.baseline[0] if res.baseline else None,
+                 "bt": res.baseline[1] if res.baseline else None,
+                 "sev": res.severity, "ev": audit.canonical(res.evidence)},
             ).scalar()
             if aid:
                 new_ids.append(aid)

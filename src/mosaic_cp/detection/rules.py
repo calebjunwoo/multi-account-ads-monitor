@@ -181,7 +181,7 @@ def cpa_increase(s: Series, ctx: Context, p: Params = Params()) -> RuleResult:
         return _result("CPA_INCREASE", "hold", window, baseline, ev, hold="CONVERSION_LAG",
                        immature_days=immature)
     cur, base = _agg(s, *window), _agg(s, *baseline)
-    values = {
+    values: dict[str, Any] = {
         "current": {"cost_micros": cur.cost_micros, "conversions": _d(cur.conversions),
                     "cpa_micros": None if cur.conversions <= 0 else _d(cur.cost_micros / cur.conversions)},
         "baseline": {"cost_micros": base.cost_micros, "conversions": _d(base.conversions),
@@ -277,8 +277,8 @@ def budget_depletion_risk(s: Series, ctx: Context, p: Params = Params()) -> Rule
                        stale_reasons=list(ctx.stale_reasons))
     if not s.daily_budget_micros:
         return _result("BUDGET_DEPLETION_RISK", "hold", window, None, ev, hold="NO_BUDGET")
-    per_day = []
-    rows = []
+    per_day: list[dict[str, Any]] = []
+    rows: list[str] = []
     for d in _days(*window):
         pt = s.points.get(d)
         cost = pt.cost_micros if pt else 0

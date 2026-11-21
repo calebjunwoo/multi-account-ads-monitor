@@ -1,5 +1,5 @@
 """Regression tests for issues found in the GPT (codex) second review."""
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -11,7 +11,6 @@ from mosaic_cp import repository
 from mosaic_cp.api.main import create_app
 from mosaic_cp.audit import verify_chain
 from mosaic_cp.config import Settings
-from mosaic_cp.connectors.base import CampaignDailyRow
 from mosaic_cp.db import assert_rls_effective, tenant_tx
 from mosaic_cp.errors import TenantScopeError
 from mosaic_cp.sync import run_sync
