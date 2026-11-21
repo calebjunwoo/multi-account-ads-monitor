@@ -1,4 +1,4 @@
-# Mosaic Control Plane — Architecture (W1/W2 baseline)
+# Mosaic Control Plane — Architecture (W1–W3)
 
 > 상태: 2026-11-21, 첫 개발 세션 결과. 실제 Google Ads 계정 연결은 **하지 않았음**(mock만).
 > 기획서: `01_MOSAIC_CONTROL_PLANE.md` v1.0 (2026-11-20).
@@ -131,3 +131,32 @@ ID 쌍만 알면 사칭 가능하므로 localhost 전용. 실제 인증(OIDC/세
   헤더 사칭(기본 off), 빈 앱 역할 시 RLS 우회(기동 거부), `users` 전체 열람, 같은 키 동시 첫 호출 경쟁, `running` 고착(임대·전체 예외 처리),
   늦게 끝난 오래된 배치의 덮어쓰기(관측 시각 순서), sync_run FK 경계, 해시/numeric 반올림 불일치, CPA bigint 오버플로, 잘못된 컨텍스트의 체인 검증.
   회귀 테스트: `tests/test_review_fixes.py`.
+
+## 9. W2 마무리 + W3 (2026-11-21, 마이그레이션 0002)
+
+### 스케줄러 (`scheduler.py`, `sync_jobs`)
+- 계정마다 현지 시각 슬롯(`ad_accounts.sync_hours_local`, 기본 06·18시). 가장 최근에 도래한 슬롯 하나만
+  `sync_jobs`에 만든다(`ON CONFLICT DO NOTHING`). 창은 `[현지 오늘−14일, 어제]`.
+- 작업 선점은 `FOR UPDATE SKIP LOCKED`라 워커 여러 개가 동시에 돌아도 안전하다. 1시간 넘게 `running`인 작업은 회수한다.
+- 동기화 키는 `sched:<slot>`. 실패하면 같은 sync_run을 `attempt+1`로 재시도한다.
+- 재시도: 429는 15분부터, 그 밖의 일시 오류는 5분부터 지수 백오프(최대 6시간), `max_attempts` 후 `dead`.
+  `AUTH_EXPIRED`·검증 실패는 자동 재시도하지 않고, `AUTH_EXPIRED`면 그 계정의 새 작업 계획을 멈춘다.
+- `ad_accounts.sync_health / last_success_at / last_error_code / last_error_at`가 모든 동기화 결과를 기록한다.
+- 테넌트 순회: `mosaic_due_tenants()` SECURITY DEFINER 함수는 **테넌트 id만** 돌려준다. PUBLIC 실행 권한은 없고
+  `mosaic_app`만 실행할 수 있다. 데이터 접근은 여전히 테넌트별 RLS 트랜잭션에서 한다.
+  운영 환경에서는 함수 소유자(마이그레이션 역할)가 BYPASSRLS여야 하며, 아니면 빈 목록이 나온다(안전 쪽 실패).
+
+### stale-data 표시 (`freshness.py`)
+`NEVER_SYNCED`, `SYNC_TOO_OLD`(`stale_after_hours`, 기본 36), `DATA_BEHIND`(현지 어제까지 데이터 없음),
+`AUTH_EXPIRED`/`FAILING`. 계정 목록·지표 API 응답에 `freshness` 블록으로 붙고, 이상 감지는 stale이면 전부 보류한다.
+
+### 대조 리포트 (`reconcile.py`)
+저장된 값 30개를 고정 seed로 뽑아 기준값(실제로는 Google Ads UI/리포트 내보내기)과 비교하고 차이를 분류한다.
+**지금은 기준이 mock뿐이라 모든 리포트에 "실데이터 대조 미완료"가 찍힌다.**
+
+### 이상 감지 (`detection/`)
+규칙·보류 조건·evidence 형식은 [detection-rules.md](detection-rules.md). API:
+`POST /api/v1/accounts/{id}/detect`(owner/operator), `GET /api/v1/anomalies?status=&account_id=`, `GET /api/v1/anomalies/{id}`.
+
+### CI
+`.github/workflows/ci.yml`: ruff, mypy, 마이그레이션 왕복, pytest(PostgreSQL 17 서비스, Python 3.13).

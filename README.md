@@ -3,12 +3,15 @@
 여러 Google Ads 계정을 **읽기 전용으로** 관찰하고, 성과 이상을 근거와 함께 설명하며, 변경안은 사람 승인 워크플로에만 올리는 운영 도구의 백엔드.
 원칙: `Read-only first → Suggest → Simulate → Approve → (별도 허가 시) Execute`. **MVP에는 광고 계정을 바꾸는 경로가 없다.**
 
-현재 단계: 기획서 7장 W1(연결 설계·mock 커넥터) + W2(스키마·멱등 동기화). **실제 Google 계정 연결 없음**, 화면 없음.
+현재 단계: 기획서 7장 W1(연결 설계·mock 커넥터) + W2(스키마·멱등 동기화·스케줄러·대조 리포트 형식) + W3(규칙 기반 이상 감지·anomalies API).
+**실제 Google 계정 연결 없음**, 화면 없음. **실데이터 대조는 아직 하지 않음**(대조 리포트는 mock 기준으로만 생성).
 
 | 문서 | 내용 |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 시작 점검 결과, 구성, DB·격리·동기화·API 설계 |
 | [docs/google-ads-readonly-connection.md](docs/google-ads-readonly-connection.md) | 인증·시크릿, `login-customer-id` vs `customer_id`, 계정 1개 읽기 전용 smoke test 설계, 확인 필요 항목 |
+| [docs/detection-rules.md](docs/detection-rules.md) | 이상 감지 규칙 4종, 보류 조건, evidence JSON 형식 |
+| [docs/reports/reconciliation-mock-sample.md](docs/reports/reconciliation-mock-sample.md) | 대조 리포트 예시 (**mock 기준, 실데이터 대조 미완료**) |
 
 ## 요구 사항
 - Python 3.12+ (이 저장소는 **3.15.2**에서 개발·테스트. 기획서 권장은 3.12/3.13 — 고정 버전은 `requirements.lock.txt`)
@@ -62,6 +65,28 @@ curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" -H 'content-type: appl
 curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" "localhost:8791/api/v1/accounts/<account>/metrics?from=2026-11-01&to=2026-11-07"
 ```
 
+이상 감지 실행과 조회:
+
+```bash
+curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" -X POST localhost:8791/api/v1/accounts/<account>/detect
+```
+
+```bash
+curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" "localhost:8791/api/v1/anomalies?status=open"
+```
+
+스케줄러 한 번 돌리기(계정 현지 06:00·18:00 슬롯, cron/launchd로 5분마다 호출하는 용도):
+
+```bash
+.venv/bin/python scripts/run_scheduler.py
+```
+
+대조 리포트 다시 만들기(mock 기준):
+
+```bash
+.venv/bin/python scripts/reconciliation_report.py
+```
+
 > 헤더 인증은 **개발용 자리표시자**다. 유효한 ID 쌍을 아는 누구든 그 사용자로 행동할 수 있으므로 localhost 밖에서 켜지 말 것. 실제 인증은 W5.
 
 ## 테스트
@@ -75,21 +100,29 @@ curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" "localhost:8791/api/v1
 ### 최근 결과 (2026-11-21, Python 3.15.2, PostgreSQL 18.7)
 
 ```text
-97 passed, 1 warning in 1.48s
+157 passed, 1 warning
+ruff check: All checks passed!   mypy: Success: no issues found in 21 source files
 ```
 
 | 파일 | 개수 | 다루는 것 |
 |---|---|---|
-| `test_sync.py` | 16 | 멱등 upsert, 같은 키 재호출 시 API 0회, 겹치는 재동기화 **중복 0건**, 전환 재진술 → `revision`, 429 재시도, 토큰 만료, 잘못된 배치 원자적 거부, 감사 기록 |
-| `test_isolation.py` | 21 | RLS로 타 테넌트 행 0건(7개 테이블, WHERE 없이도), 컨텍스트 없으면 0건, 타 테넌트 INSERT/UPDATE 차단, 복합 FK, 같은 구글 계정을 두 테넌트가 등록해도 분리 |
-| `test_write_disabled.py` | 13 | 쓰기 플래그 거부, 프로토콜에 읽기 메서드만, mutate 거부, `:mutate` 경로 차단, 동기화는 읽기 호출만, `execution_requests` 트리거 |
-| `test_schema.py` | 13 | 전 테이블 FORCE RLS + `tenant_id NOT NULL`, `cost_micros BIGINT`, 계정·시크릿 참조 제약, 0 전환 CPA = NULL, 감사 로그 append-only·변조 탐지, 마이그레이션 down/up 왕복 |
-| `test_google_ads_connector.py` | 10 | `login-customer-id`(헤더) vs `customer_id`(URL), 비밀 헤더 마스킹, 기본 transport는 네트워크 안 씀, API 버전 pin 강제, int64 문자열 파싱 |
-| `test_api.py` | 9 | 역할 검사(viewer는 동기화 불가), 응답에 통화·타임존·micros 단위, `cpa_micros: null`, 타 테넌트 403/404, 실행 엔드포인트 403 |
-| `test_review_fixes.py` | 10 | GPT 2차 검토로 고친 10건의 회귀 테스트 |
-| `test_money_time.py` | 5 | CPA null, micros 정수 연산, 표시용 통화, 계정 타임존별 날짜 |
+| `test_rules.py` | 31 | **손으로 만든 이상 판정 사례**: CPA 상승, 지출 급증, 전환 급감, 예산 소진 위험의 경계값, 보류(STALE/MISSING/INSUFFICIENT_SAMPLE/CONVERSION_LAG/NO_BUDGET), evidence 계약 |
+| `test_detection.py` | 11 | mock 51일 이력 → 동기화 → 감지 → API. evidence row id가 실제 같은 테넌트 행인지, 다시 실행해도 멱등인지, 테넌트 격리 |
+| `test_scheduler.py` | 14 | 계정 현지 시각 슬롯, 계획 멱등, 429 백오프 후 성공, 토큰 만료 시 실패·계획 중단, 최대 시도 후 dead, 죽은 워커의 작업 회수, freshness(stale 표시) |
+| `test_reconcile.py` | 4 | 표본 30개, 재현 가능한 표본 추출, 차이 분류, "실데이터 대조 미완료" 표기 |
+| `test_sync.py` | 16 | 멱등 upsert, 같은 키 재호출 시 API 0회, 겹치는 재동기화 **중복 0건**, 전환 재진술 → `revision`, 429 재시도, 토큰 만료, 잘못된 배치 원자적 거부 |
+| `test_isolation.py` | 21 | RLS로 타 테넌트 행 0건, 컨텍스트 없으면 0건, 타 테넌트 INSERT/UPDATE 차단, 복합 FK, 같은 구글 계정을 두 테넌트가 등록해도 분리 |
+| `test_write_disabled.py` | 13 | 쓰기 플래그 거부, 프로토콜에 읽기 메서드만, mutate 거부, `:mutate` 경로 차단, `execution_requests` 트리거 |
+| `test_schema.py` | 13 | FORCE RLS + `tenant_id NOT NULL`, `cost_micros BIGINT`, 시크릿 참조 제약, 0 전환 CPA = NULL, 감사 로그 append-only·변조 탐지, 마이그레이션 왕복 |
+| `test_google_ads_connector.py` | 10 | `login-customer-id`(헤더) vs `customer_id`(URL), 비밀 헤더 마스킹, 네트워크 미사용, 버전 pin 강제 |
+| `test_review_fixes.py` | 10 | 1차 GPT 검토로 고친 10건의 회귀 테스트 |
+| `test_api.py` | 9 | 역할 검사, 단위·통화·타임존 표기, `cpa_micros: null`, 타 테넌트 403/404, 실행 엔드포인트 403 |
+| `test_money_time.py` | 5 | CPA null, micros 정수 연산, 계정 타임존별 날짜 |
 
 경고 1건: Starlette의 `TestClient`가 `httpx` 대신 `httpx2`를 권장한다는 DeprecationWarning(동작 영향 없음).
+
+### CI
+`.github/workflows/ci.yml`: PostgreSQL 17 서비스 + Python 3.13에서 ruff → mypy → 앱 역할 생성 → `alembic upgrade/downgrade/upgrade` → pytest.
 
 ## 안전 경계
 - 실제 Google Ads 호출, 광고 변경, 배포, 결제, 권한 확장 없음. 실계정 작업은 사용자 승인 후 별도 단계.
@@ -98,6 +131,6 @@ curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" "localhost:8791/api/v1
 - 앱 DB 역할이 RLS를 우회하는 역할이면 앱이 뜨지 않는다.
 
 ## 다음 작업 3개
-1. **MCP-002 실계정 1개 읽기 전용 smoke test (사용자 승인 필요)** — `docs/google-ads-readonly-connection.md` §5 체크리스트를 사용자가 콘솔에서 확인 → httpx transport 1개 추가 → §4 단계 1~6 실행. 통과 조건: 캠페인 ID 조회, 쓰기 0건.
-2. **W2 마무리: reconciliation report + 스케줄러** — 실데이터 30개 지표 표본을 Google Ads UI/리포트와 대조해 차이(타임존·귀속·지연)를 문서화, 하루 1~2회 lookback 동기화 작업(작업 테이블 기반), stale-data 표시.
-3. **CI와 정적 검사** — GitHub Actions(PostgreSQL 서비스 + `alembic upgrade` + pytest), ruff/mypy 추가. 그다음 W3 규칙 기반 이상 감지(CPA·지출 급증·전환 급감·예산 소진, 최소 표본·전환 지연 보류).
+1. **MCP-002 실계정 1개 읽기 전용 smoke test (사용자 승인 필요)** — `docs/google-ads-readonly-connection.md` §5 체크리스트 확인 → httpx transport 추가 → 캠페인 ID 조회, 쓰기 0건. 이후 대조 리포트를 **실데이터 기준**으로 다시 생성(현재는 mock 기준만).
+2. **W4 AI 설명기** — evidence JSON만 입력으로 받는 구조화 출력 + 결정론적 검증기(표에 없는 숫자, 존재하지 않는 row id 인용 시 거부), 30개 평가셋.
+3. **W5 검토 흐름** — anomaly 상태 전이(acknowledge/dismiss), proposals `draft → pending_review → approved/rejected/expired` 상태 머신, 실제 인증(OIDC)으로 헤더 인증 대체.
