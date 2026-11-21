@@ -5,7 +5,8 @@ against memberships. Real authentication (session/OIDC) is W5 work.
 """
 
 import uuid
-from datetime import date
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -16,16 +17,23 @@ from mosaic_cp import repository
 from mosaic_cp.config import Settings, get_settings
 from mosaic_cp.connectors.base import ReadOnlyAdsConnector
 from mosaic_cp.db import assert_rls_effective, make_engine, tenant_tx
+from mosaic_cp.detection.service import run_detection
+from mosaic_cp.freshness import freshness
 from mosaic_cp.errors import DataValidationError, TenantScopeError
 from mosaic_cp.sync import run_sync
 
 SYNC_ROLES = {"owner", "operator"}
+ANOMALY_STATUSES = {"open", "acknowledged", "dismissed", "resolved"}
 
 
 class Principal(BaseModel):
     tenant_id: uuid.UUID
     user_id: uuid.UUID
     role: str
+
+
+class DetectRequest(BaseModel):
+    as_of: date | None = None  # account-local date; default = today in the account timezone
 
 
 class SyncRequest(BaseModel):
@@ -39,6 +47,7 @@ def create_app(
     settings: Settings | None = None,
     engine: Engine | None = None,
     connector: ReadOnlyAdsConnector | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if settings.write_enabled:  # belt and braces; Settings already rejects it
@@ -53,6 +62,7 @@ def create_app(
     app.state.settings = settings
     app.state.engine = engine or make_engine(settings)
     app.state.connector = connector
+    now = clock or (lambda: datetime.now(UTC))
     role = settings.db_app_role or None
     assert_rls_effective(app.state.engine, role)
 
@@ -81,7 +91,10 @@ def create_app(
     @app.get("/api/v1/accounts")
     def list_accounts(p: P) -> list[dict[str, Any]]:
         with tenant_tx(app.state.engine, p.tenant_id, role) as conn:
-            return repository.list_accounts(conn, p.tenant_id)
+            accounts = repository.list_accounts(conn, p.tenant_id)
+            for a in accounts:
+                a["freshness"] = freshness(conn, p.tenant_id, a["id"], now())
+            return accounts
 
     @app.get("/api/v1/accounts/{account_id}/metrics")
     def metrics(
@@ -97,6 +110,7 @@ def create_app(
             if acct is None:
                 raise HTTPException(404, "account not found")
             rows = repository.get_metrics(conn, p.tenant_id, account_id, date_from, date_to)
+            fresh = freshness(conn, p.tenant_id, account_id, now())
         for r in rows:  # JSON-safe: int64 micros stay ints, ratios as strings
             r["conversions"] = str(r["conversions"])
             r["conversion_value"] = str(r["conversion_value"])
@@ -106,6 +120,7 @@ def create_app(
             "timezone": acct["timezone"],
             "date_basis": "account_local_date",
             "cost_unit": "micros",
+            "freshness": fresh,
             "rows": rows,
         }
 
@@ -123,6 +138,62 @@ def create_app(
         except DataValidationError as exc:
             raise HTTPException(422, str(exc))
         return {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in res.__dict__.items()}
+
+    @app.post("/api/v1/accounts/{account_id}/detect")
+    def detect(p: P, account_id: uuid.UUID, body: DetectRequest | None = None) -> dict[str, Any]:
+        if p.role not in SYNC_ROLES:
+            raise HTTPException(403, "only owner/operator may run detection")
+        try:
+            out = run_detection(app.state.engine, tenant_id=p.tenant_id, account_id=account_id,
+                                app_role=role, now_utc=now(), as_of=body.as_of if body else None,
+                                actor_id=str(p.user_id))
+        except TenantScopeError:
+            raise HTTPException(404, "account not found")
+        return {"detection_run_id": str(out.detection_run_id), "as_of": out.as_of.isoformat(),
+                "new_anomaly_ids": [str(i) for i in out.new_anomaly_ids], "results": out.results}
+
+    def _anomaly_row(r: Any) -> dict[str, Any]:
+        d = dict(r)
+        d["evidence"] = d.pop("evidence_json")
+        return d
+
+    _ANOMALY_SQL = """SELECT a.id, a.account_id, a.campaign_id, c.provider_campaign_id, a.rule_id,
+                             a.rule_version, a.window_from, a.window_to, a.baseline_from,
+                             a.baseline_to, a.severity, a.status, a.detected_at, a.evidence_json
+                      FROM anomalies a
+                      LEFT JOIN campaigns c ON c.tenant_id = a.tenant_id AND c.id = a.campaign_id
+                      WHERE a.tenant_id = :t"""
+
+    @app.get("/api/v1/anomalies")
+    def list_anomalies(
+        p: P,
+        status: Annotated[str | None, Query()] = "open",
+        account_id: Annotated[uuid.UUID | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> list[dict[str, Any]]:
+        if status is not None and status not in ANOMALY_STATUSES:
+            raise HTTPException(422, f"status must be one of {sorted(ANOMALY_STATUSES)}")
+        sql = _ANOMALY_SQL
+        params: dict[str, Any] = {"t": p.tenant_id, "l": limit}
+        if status:
+            sql += " AND a.status = :s"
+            params["s"] = status
+        if account_id:
+            sql += " AND a.account_id = :a"
+            params["a"] = account_id
+        sql += """ ORDER BY CASE a.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
+                   WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, a.detected_at DESC LIMIT :l"""
+        with tenant_tx(app.state.engine, p.tenant_id, role) as conn:
+            return [_anomaly_row(r) for r in conn.execute(text(sql), params).mappings()]
+
+    @app.get("/api/v1/anomalies/{anomaly_id}")
+    def get_anomaly(p: P, anomaly_id: uuid.UUID) -> dict[str, Any]:
+        with tenant_tx(app.state.engine, p.tenant_id, role) as conn:
+            r = conn.execute(text(_ANOMALY_SQL + " AND a.id = :id"),
+                             {"t": p.tenant_id, "id": anomaly_id}).mappings().first()
+        if r is None:
+            raise HTTPException(404, "anomaly not found")
+        return _anomaly_row(r)
 
     @app.get("/api/v1/audit-events")
     def audit_events(p: P, limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
