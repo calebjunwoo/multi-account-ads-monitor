@@ -18,8 +18,8 @@ from mosaic_cp.config import Settings, get_settings
 from mosaic_cp.connectors.base import ReadOnlyAdsConnector
 from mosaic_cp.db import assert_rls_effective, make_engine, tenant_tx
 from mosaic_cp.detection.service import run_detection
-from mosaic_cp.freshness import freshness
 from mosaic_cp.errors import DataValidationError, TenantScopeError
+from mosaic_cp.freshness import freshness
 from mosaic_cp.sync import run_sync
 
 SYNC_ROLES = {"owner", "operator"}
@@ -134,9 +134,9 @@ def create_app(
                            date_to=body.date_to, idempotency_key=body.idempotency_key,
                            app_role=role, actor_id=str(p.user_id))
         except TenantScopeError:
-            raise HTTPException(404, "account not found")
+            raise HTTPException(404, "account not found") from None
         except DataValidationError as exc:
-            raise HTTPException(422, str(exc))
+            raise HTTPException(422, str(exc)) from exc
         return {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in res.__dict__.items()}
 
     @app.post("/api/v1/accounts/{account_id}/detect")
@@ -148,7 +148,7 @@ def create_app(
                                 app_role=role, now_utc=now(), as_of=body.as_of if body else None,
                                 actor_id=str(p.user_id))
         except TenantScopeError:
-            raise HTTPException(404, "account not found")
+            raise HTTPException(404, "account not found") from None
         return {"detection_run_id": str(out.detection_run_id), "as_of": out.as_of.isoformat(),
                 "new_anomaly_ids": [str(i) for i in out.new_anomaly_ids], "results": out.results}
 

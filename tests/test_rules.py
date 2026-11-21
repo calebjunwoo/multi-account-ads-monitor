@@ -132,7 +132,7 @@ def test_19b_zero_conversions_cpa_is_null_and_cpa_rule_holds():
 
 # ---------------------------------------------------------------- BUDGET_DEPLETION_RISK
 def budget_case(costs, budget=100, **kw):
-    spec = [((d, d), c, 1) for d, c in zip(days(*BUDGET_WIN), costs)]
+    spec = [((d, d), c, 1) for d, c in zip(days(*BUDGET_WIN), costs, strict=True)]
     return series(spec, budget=budget, **kw)
 
 

@@ -1,10 +1,9 @@
 """Tenant/account isolation: enforced by RLS *and* by explicit filters."""
-import uuid
 from datetime import date
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from mosaic_cp import repository
 from mosaic_cp.db import tenant_tx
@@ -33,7 +32,7 @@ def synced(engine, connector, tenant_a, tenant_b):
 def test_rls_hides_other_tenants_rows_even_without_where_clause(engine, synced, table):
     a, b = synced
     col = "id" if table == "tenants" else "tenant_id"
-    for me, other in ((a, b), (b, a)):
+    for me in (a, b):
         with tenant_tx(engine, me["id"], ROLE) as c:
             seen = set(c.execute(text(f"SELECT DISTINCT {col} FROM {table}")).scalars())
         assert seen == {me["id"]}, table

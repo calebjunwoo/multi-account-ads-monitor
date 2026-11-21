@@ -25,7 +25,10 @@ REAL_DATA_PENDING = "⚠ 실데이터 대조 미완료 (reference = mock). 실�
 # Diff categories, in the order an operator should check them.
 CATEGORIES = {
     "MATCH": "값 일치",
-    "ATTRIBUTION_RESTATEMENT": "전환/전환가치만 다름 — 귀속 모델·전환 지연으로 과거 날짜가 재진술된 경우가 흔함. lookback 재수집 후 재확인",
+    "ATTRIBUTION_RESTATEMENT": (
+        "전환/전환가치만 다름 — 귀속 모델·전환 지연으로 과거 날짜가 재진술된 경우가 흔함. "
+        "lookback 재수집 후 재확인"
+    ),
     "CURRENCY_MISMATCH": "통화가 다름 — 계정 통화 설정 확인",
     "MISSING_IN_REFERENCE": "우리 DB에만 있음 — 기준 리포트의 기간/타임존/필터 확인",
     "MISSING_IN_DB": "기준에만 있음 — 동기화 누락 또는 창 밖 날짜",

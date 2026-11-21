@@ -1,4 +1,3 @@
-import uuid
 
 import pytest
 from alembic import command
@@ -68,6 +67,7 @@ def test_connections_store_only_secret_references(engine, tenant_a, ref, ok):
 
 def test_kpi_view_cpa_is_null_for_zero_conversions(engine, connector, tenant_a):
     from datetime import date
+
     from mosaic_cp.sync import run_sync
     run_sync(engine, connector, tenant_id=tenant_a["id"], account_id=tenant_a["accounts"]["kr"],
              date_from=date(2026, 11, 1), date_to=date(2026, 11, 7), idempotency_key="k",
