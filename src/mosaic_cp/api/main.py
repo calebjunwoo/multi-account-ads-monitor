@@ -13,12 +13,19 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, text
 
-from mosaic_cp import repository
+from mosaic_cp import repository, review
 from mosaic_cp.config import Settings, get_settings
 from mosaic_cp.connectors.base import ReadOnlyAdsConnector
 from mosaic_cp.db import assert_rls_effective, make_engine, tenant_tx
 from mosaic_cp.detection.service import run_detection
 from mosaic_cp.errors import DataValidationError, TenantScopeError
+from mosaic_cp.explainer.provider import (
+    FakeDeterministicModel,
+    LiveModelProvider,
+    ModelNotConfiguredError,
+    ModelProvider,
+)
+from mosaic_cp.explainer.service import analyze_anomaly
 from mosaic_cp.freshness import freshness
 from mosaic_cp.sync import run_sync
 
@@ -30,6 +37,15 @@ class Principal(BaseModel):
     tenant_id: uuid.UUID
     user_id: uuid.UUID
     role: str
+
+
+class SubmitRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class DecisionRequest(BaseModel):
+    verdict: str
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class DetectRequest(BaseModel):
@@ -48,6 +64,7 @@ def create_app(
     engine: Engine | None = None,
     connector: ReadOnlyAdsConnector | None = None,
     clock: Callable[[], datetime] | None = None,
+    model_provider: ModelProvider | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if settings.write_enabled:  # belt and braces; Settings already rejects it
@@ -62,6 +79,14 @@ def create_app(
     app.state.settings = settings
     app.state.engine = engine or make_engine(settings)
     app.state.connector = connector
+    if model_provider is None:
+        if settings.explainer_provider == "fake":
+            model_provider = FakeDeterministicModel()
+        else:
+            model_provider = LiveModelProvider(model=settings.llm_model or "unset",
+                                               api_key_ref=settings.llm_api_key_ref)
+    app.state.model_provider = model_provider
+    fake_on_live = model_provider.name == "fake" and getattr(connector, "source_name", "") != "mock_google_ads"
     now = clock or (lambda: datetime.now(UTC))
     role = settings.db_app_role or None
     assert_rls_effective(app.state.engine, role)
@@ -194,6 +219,58 @@ def create_app(
         if r is None:
             raise HTTPException(404, "anomaly not found")
         return _anomaly_row(r)
+
+    @app.post("/api/v1/anomalies/{anomaly_id}/analyze")
+    def analyze(p: P, anomaly_id: uuid.UUID) -> dict[str, Any]:
+        if p.role not in SYNC_ROLES:
+            raise HTTPException(403, "only owner/operator may request an analysis")
+        if fake_on_live:
+            raise HTTPException(503, "fake explainer model is not allowed on live account data")
+        try:
+            out = analyze_anomaly(app.state.engine, app.state.model_provider, tenant_id=p.tenant_id,
+                                  anomaly_id=anomaly_id, app_role=role, user_id=p.user_id, now_utc=now())
+        except TenantScopeError:
+            raise HTTPException(404, "anomaly not found") from None
+        except ModelNotConfiguredError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return {"analysis_id": str(out.analysis_id), "status": out.status, "errors": out.errors,
+                "explanation": out.explanation,
+                "proposal_id": str(out.proposal_id) if out.proposal_id else None,
+                "model": f"{app.state.model_provider.name}:{app.state.model_provider.model}"}
+
+    @app.get("/api/v1/anomalies/{anomaly_id}/analyses")
+    def list_analyses(p: P, anomaly_id: uuid.UUID) -> list[dict[str, Any]]:
+        with tenant_tx(app.state.engine, p.tenant_id, role) as conn:
+            return [dict(r) for r in conn.execute(
+                text("""SELECT id, provider, model, prompt_version, status, errors, output_json,
+                               required_confidence, created_at
+                        FROM analyses WHERE tenant_id = :t AND anomaly_id = :a ORDER BY created_at DESC"""),
+                {"t": p.tenant_id, "a": anomaly_id}).mappings()]
+
+    def _review_call(fn, **kw):
+        try:
+            return fn(app.state.engine, tenant_id=kw.pop("tenant_id"), app_role=role, now_utc=now(), **kw)
+        except review.ReviewError as exc:
+            raise HTTPException(exc.http_status, {"code": exc.code, "message": str(exc)}) from exc
+
+    @app.get("/api/v1/proposals")
+    def list_proposals(p: P, status: Annotated[str | None, Query()] = None,
+                       limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
+        return _review_call(review.list_proposals, tenant_id=p.tenant_id, status=status, limit=limit)
+
+    @app.get("/api/v1/proposals/{proposal_id}")
+    def get_proposal(p: P, proposal_id: uuid.UUID) -> dict[str, Any]:
+        return _review_call(review.get_proposal, tenant_id=p.tenant_id, proposal_id=proposal_id)
+
+    @app.post("/api/v1/proposals/{proposal_id}/submit")
+    def submit_proposal(p: P, proposal_id: uuid.UUID, body: SubmitRequest | None = None) -> dict[str, Any]:
+        return _review_call(review.submit, tenant_id=p.tenant_id, proposal_id=proposal_id, user_id=p.user_id,
+                            role=p.role, note=body.note if body else None)
+
+    @app.post("/api/v1/proposals/{proposal_id}/decision")
+    def decide_proposal(p: P, proposal_id: uuid.UUID, body: DecisionRequest) -> dict[str, Any]:
+        return _review_call(review.decide, tenant_id=p.tenant_id, proposal_id=proposal_id, user_id=p.user_id,
+                            role=p.role, verdict=body.verdict, reason=body.reason)
 
     @app.get("/api/v1/audit-events")
     def audit_events(p: P, limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str, Any]]:

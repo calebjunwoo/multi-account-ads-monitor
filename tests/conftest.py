@@ -26,7 +26,8 @@ DB_URL = os.environ.get("MOSAIC_TEST_DATABASE_URL", "postgresql+psycopg:///mosai
 SCHEMA = "mcp_test"
 APP_ROLE = "mosaic_app"
 
-ALL_TABLES = ("sync_jobs, detection_runs, execution_requests, approvals, proposals, anomalies, campaign_daily_metrics, "
+ALL_TABLES = ("analyses, sync_jobs, detection_runs, execution_requests, approvals, proposals, anomalies, "
+              "campaign_daily_metrics, "
               "campaigns, sync_runs, connections, ad_accounts, audit_events, memberships, "
               "users, tenants")
 
@@ -95,7 +96,7 @@ def _tenant(engine, name, users_roles, accounts):
 
 @pytest.fixture
 def tenant_a(engine):
-    return _tenant(engine, "Tenant A", ["owner", "operator", "viewer"], {
+    return _tenant(engine, "Tenant A", ["owner", "operator", "reviewer", "viewer"], {
         "kr": dict(customer_id="123-456-7890", manager_customer_id="111-222-3333",
                    currency_code="KRW", timezone="Asia/Seoul", descriptive_name="Demo KR Store"),
     })
