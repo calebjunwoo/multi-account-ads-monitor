@@ -144,19 +144,57 @@ def test_db_trigger_requires_matching_approval_row(engine, tenant_a, draft):
             c.execute(text("UPDATE proposals SET status = 'approved'"))
     # an approval written by the submitter does not count either
     with pytest.raises(DBAPIError, match="matching approvals row"):
-        with tenant_tx(engine, tenant_a["id"], ROLE) as c:
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["operator"]) as c:
             c.execute(text("""INSERT INTO approvals (tenant_id, proposal_id, reviewer_id, verdict, reason)
                               VALUES (:t, :p, :u, 'approve', 'self')"""),
                       {"t": tenant_a["id"], "p": draft, "u": tenant_a["users"]["operator"]})
             c.execute(text("UPDATE proposals SET status = 'approved'"))
     # nor does one by a viewer
     with pytest.raises(DBAPIError, match="matching approvals row"):
-        with tenant_tx(engine, tenant_a["id"], ROLE) as c:
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["viewer"]) as c:
             c.execute(text("""INSERT INTO approvals (tenant_id, proposal_id, reviewer_id, verdict, reason)
                               VALUES (:t, :p, :u, 'approve', 'viewer')"""),
                       {"t": tenant_a["id"], "p": draft, "u": tenant_a["users"]["viewer"]})
             c.execute(text("UPDATE proposals SET status = 'approved'"))
     assert _status(engine, tenant_a, draft) == "pending_review"
+
+
+def test_approval_must_be_recorded_under_the_calling_user(engine, tenant_a, draft):
+    _submit(engine, tenant_a, draft)
+    # operator (calling user) tries to write an approval in the reviewer's name
+    with pytest.raises(DBAPIError, match="calling user"):
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["operator"]) as c:
+            c.execute(text("""INSERT INTO approvals (tenant_id, proposal_id, reviewer_id, verdict, reason)
+                              VALUES (:t, :p, :u, 'approve', 'forged')"""),
+                      {"t": tenant_a["id"], "p": draft, "u": tenant_a["users"]["reviewer"]})
+    assert _status(engine, tenant_a, draft) == "pending_review"
+
+
+def test_submit_must_be_recorded_under_the_calling_user(engine, tenant_a, draft):
+    with pytest.raises(DBAPIError, match="calling user"):
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["viewer"]) as c:
+            c.execute(text("UPDATE proposals SET status = 'pending_review', submitted_by = :u"),
+                      {"u": tenant_a["users"]["operator"]})
+
+
+def test_app_role_cannot_promote_members(engine, tenant_a):
+    with pytest.raises(DBAPIError, match="permission denied"):
+        with tenant_tx(engine, tenant_a["id"], ROLE) as c:
+            c.execute(text("UPDATE memberships SET role = 'reviewer' WHERE user_id = :u"),
+                      {"u": tenant_a["users"]["viewer"]})
+
+
+@pytest.mark.parametrize("change", ["submitted_by = :rev", "expires_at = now() + interval '1 year'",
+                                    "rationale = 'swapped'", "risk_level = 'low'"])
+def test_deciding_update_cannot_change_what_was_reviewed(engine, tenant_a, draft, change):
+    _submit(engine, tenant_a, draft)
+    with pytest.raises(DBAPIError, match="cannot be edited"):
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["reviewer"]) as c:
+            c.execute(text("""INSERT INTO approvals (tenant_id, proposal_id, reviewer_id, verdict, reason)
+                              VALUES (:t, :p, :u, 'approve', 'ok')"""),
+                      {"t": tenant_a["id"], "p": draft, "u": tenant_a["users"]["reviewer"]})
+            c.execute(text(f"UPDATE proposals SET status = 'approved', {change}"),
+                      {"rev": tenant_a["users"]["reviewer"]} if ":rev" in change else {})
 
 
 def test_pending_proposal_content_is_frozen(engine, tenant_a, draft):
@@ -214,14 +252,26 @@ def test_expired_proposal_cannot_be_decided(engine, tenant_a, draft):
 
 
 def test_trigger_refuses_decision_past_expiry_even_without_service(engine, tenant_a, draft):
+    import time
+    with tenant_tx(engine, tenant_a["id"], ROLE) as c:  # drafts may still be edited
+        c.execute(text("UPDATE proposals SET expires_at = now() + interval '1 second'"))
     _submit(engine, tenant_a, draft)
-    with pytest.raises(DBAPIError):
-        with tenant_tx(engine, tenant_a["id"], ROLE) as c:
-            c.execute(text("UPDATE proposals SET expires_at = now() - interval '1 minute'"))
+    time.sleep(1.2)
+    with pytest.raises(DBAPIError, match="proposal expired"):
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["reviewer"]) as c:
             c.execute(text("""INSERT INTO approvals (tenant_id, proposal_id, reviewer_id, verdict, reason)
                               VALUES (:t, :p, :u, 'approve', 'late')"""),
                       {"t": tenant_a["id"], "p": draft, "u": tenant_a["users"]["reviewer"]})
             c.execute(text("UPDATE proposals SET status = 'approved'"))
+
+
+def test_expired_draft_cannot_be_submitted(engine, tenant_a, draft):
+    with tenant_tx(engine, tenant_a["id"], ROLE) as c:
+        c.execute(text("UPDATE proposals SET expires_at = now() - interval '1 minute'"))
+    with pytest.raises(DBAPIError, match="proposal expired"):
+        with tenant_tx(engine, tenant_a["id"], ROLE, tenant_a["users"]["operator"]) as c:
+            c.execute(text("UPDATE proposals SET status = 'pending_review', submitted_by = :u"),
+                      {"u": tenant_a["users"]["operator"]})
 
 
 # ---------------------------------------------------------------- tenant isolation

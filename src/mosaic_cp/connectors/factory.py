@@ -25,5 +25,7 @@ def build_connector(settings: Settings) -> ReadOnlyAdsConnector:
         client_secret=lambda: get_secret(s.google_ads_client_secret_ref),
         refresh_token=lambda: get_secret(s.google_ads_refresh_token_ref),
     )
-    return GoogleAdsReadOnlyConnector(api_version=s.google_ads_api_version, access_token_provider=token,
-                                      transport=HttpxTransport())
+    dev_ref = s.google_ads_developer_token_ref
+    return GoogleAdsReadOnlyConnector(
+        api_version=s.google_ads_api_version, access_token_provider=token, transport=HttpxTransport(),
+        developer_token_provider=(lambda: get_secret(dev_ref)) if dev_ref else None)

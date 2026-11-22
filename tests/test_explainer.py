@@ -51,8 +51,11 @@ def test_honest_explanation_cites_only_evidence_numbers():
     assert _check(out, ev).ok
     out["facts"][0]["statement"] = "비교 구간 대비 +100% 상승"       # (2.0 - 1) * 100
     assert _check(out, ev).ok
-    out["facts"][0]["statement"] = "비교 구간 대비 1,400 단위 지출"  # 1,400,000,000 micros = 1,400 KRW
+    out["facts"][1]["statement"] = "현재 구간 1,400 KRW 지출"       # 1,400,000,000 micros = 1,400 KRW
     assert _check(out, ev).ok
+    out["facts"][0]["statement"] = "현재 구간 1,400 KRW 지출"       # true number, but not the ratio fact's
+    assert _check(out, ev).errors == ["NUMBER_NOT_IN_EVIDENCE"]
+    out["facts"][0]["statement"] = "비교 구간 대비 200% 수준"
     out["facts"][0]["statement"] = "비교 구간 대비 210% 수준"        # not derivable
     assert _check(out, ev).errors == ["NUMBER_NOT_IN_EVIDENCE"]
 

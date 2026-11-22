@@ -16,6 +16,11 @@ Create Date: 2026-11-23
   `approved` additionally requires an approvals row with verdict 'approve' by a
   member with role owner/reviewer who is NOT the submitter, and the proposal must
   not be expired. Approval never creates an execution request (still blocked).
+* While a proposal is pending_review, its content, risk, submitter and expiry are
+  frozen — including in the same UPDATE that decides it.
+* Submissions and approvals must be recorded under the caller's identity
+  (`app.user_id`, set per transaction by the application). The runtime role cannot
+  write memberships, so it cannot promote anyone to reviewer.
 """
 from alembic import op
 
@@ -78,14 +83,22 @@ BEGIN
         RAISE EXCEPTION 'proposal identity is immutable' USING ERRCODE = 'check_violation';
     END IF;
 
+    IF OLD.status IN ('approved', 'rejected', 'expired') THEN
+        RAISE EXCEPTION 'proposal % is final', OLD.status USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- under review: everything a reviewer looked at is frozen, also in the deciding UPDATE
+    IF OLD.status = 'pending_review' AND (
+           NEW.diff_json IS DISTINCT FROM OLD.diff_json OR NEW.action_type IS DISTINCT FROM OLD.action_type
+        OR NEW.rationale IS DISTINCT FROM OLD.rationale OR NEW.risk_level IS DISTINCT FROM OLD.risk_level
+        OR NEW.submitted_by IS DISTINCT FROM OLD.submitted_by
+        OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at
+        OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
+        OR NEW.created_by IS DISTINCT FROM OLD.created_by) THEN
+        RAISE EXCEPTION 'proposal under review cannot be edited' USING ERRCODE = 'check_violation';
+    END IF;
+
     IF NEW.status = OLD.status THEN
-        IF OLD.status IN ('approved', 'rejected', 'expired') THEN
-            RAISE EXCEPTION 'proposal % is final', OLD.status USING ERRCODE = 'check_violation';
-        END IF;
-        IF OLD.status = 'pending_review' AND (NEW.diff_json <> OLD.diff_json
-               OR NEW.action_type <> OLD.action_type OR NEW.rationale <> OLD.rationale) THEN
-            RAISE EXCEPTION 'proposal under review cannot be edited' USING ERRCODE = 'check_violation';
-        END IF;
         RETURN NEW;
     END IF;
 
@@ -97,8 +110,12 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
-    IF NEW.status = 'pending_review' AND NEW.submitted_by IS NULL THEN
-        RAISE EXCEPTION 'submit requires submitted_by' USING ERRCODE = 'check_violation';
+    IF NEW.status = 'pending_review' AND (NEW.submitted_by IS NULL
+           OR NEW.submitted_by IS DISTINCT FROM NULLIF(current_setting('app.user_id', true), '')::uuid) THEN
+        RAISE EXCEPTION 'submit must be recorded under the calling user' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF NEW.status = 'pending_review' AND NEW.expires_at <= now() THEN
+        RAISE EXCEPTION 'proposal expired' USING ERRCODE = 'check_violation';
     END IF;
 
     IF NEW.status IN ('approved', 'rejected') THEN
@@ -131,6 +148,9 @@ BEGIN
     IF TG_OP <> 'INSERT' THEN
         RAISE EXCEPTION 'approvals are append-only' USING ERRCODE = 'insufficient_privilege';
     END IF;
+    IF NEW.reviewer_id IS DISTINCT FROM NULLIF(current_setting('app.user_id', true), '')::uuid THEN
+        RAISE EXCEPTION 'approval must be recorded under the calling user' USING ERRCODE = 'insufficient_privilege';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM proposals p WHERE p.tenant_id = NEW.tenant_id AND p.id = NEW.proposal_id
                    AND p.status = 'pending_review') THEN
         RAISE EXCEPTION 'proposal is not pending review' USING ERRCODE = 'check_violation';
@@ -156,6 +176,8 @@ BEGIN
     EXECUTE format('GRANT SELECT, INSERT ON %I.analyses TO mosaic_app', s);
     EXECUTE format('REVOKE UPDATE, DELETE ON %I.analyses FROM mosaic_app', s);
     EXECUTE format('REVOKE UPDATE, DELETE ON %I.approvals FROM mosaic_app', s);
+    -- the runtime role must not be able to grant itself (or anyone) the reviewer role
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %I.memberships FROM mosaic_app', s);
   END IF;
 END $$;
 """

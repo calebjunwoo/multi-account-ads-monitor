@@ -76,7 +76,7 @@ def submit(engine: Engine, *, tenant_id: uuid.UUID, proposal_id: uuid.UUID, user
     if role not in SUBMIT_ROLES:
         raise ReviewError("FORBIDDEN_ROLE", f"role {role} cannot submit proposals", 403)
     _expire(engine, tenant_id, app_role, now_utc)
-    with tenant_tx(engine, tenant_id, app_role) as conn:
+    with tenant_tx(engine, tenant_id, app_role, user_id) as conn:
         p = _load(conn, tenant_id, proposal_id, lock=True)
         if p["status"] not in ("draft", "needs_review"):
             raise ReviewError("ILLEGAL_TRANSITION", f"cannot submit a {p['status']} proposal")
@@ -103,7 +103,7 @@ def decide(engine: Engine, *, tenant_id: uuid.UUID, proposal_id: uuid.UUID, user
     if role not in DECIDE_ROLES:
         raise ReviewError("FORBIDDEN_ROLE", f"role {role} cannot decide proposals", 403)
     _expire(engine, tenant_id, app_role, now_utc)
-    with tenant_tx(engine, tenant_id, app_role) as conn:
+    with tenant_tx(engine, tenant_id, app_role, user_id) as conn:
         p = _load(conn, tenant_id, proposal_id, lock=True)
         if p["status"] != "pending_review":
             raise ReviewError("ILLEGAL_TRANSITION", f"cannot decide a {p['status']} proposal")

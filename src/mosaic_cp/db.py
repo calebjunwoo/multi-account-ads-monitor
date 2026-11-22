@@ -29,14 +29,19 @@ def make_engine(settings: Settings) -> Engine:
 
 
 @contextmanager
-def tenant_tx(engine: Engine, tenant_id: uuid.UUID | str, app_role: str | None) -> Iterator[Connection]:
+def tenant_tx(engine: Engine, tenant_id: uuid.UUID | str, app_role: str | None,
+              user_id: uuid.UUID | str | None = None) -> Iterator[Connection]:
+    """`user_id` (the authenticated caller) is exposed to triggers as `app.user_id`, so the
+    database can check that approvals/submissions are recorded under the caller's identity."""
     tid = str(uuid.UUID(str(tenant_id)))  # validates format
+    uid = str(uuid.UUID(str(user_id))) if user_id is not None else ""
     with engine.begin() as conn:
         if app_role:
             if not _IDENT.match(app_role):
                 raise ValueError("unsafe role name")
             conn.execute(text(f'SET LOCAL ROLE "{app_role}"'))
-        conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tid})
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true), set_config('app.user_id', :u, true)"),
+                     {"t": tid, "u": uid})
         yield conn
 
 

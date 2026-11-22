@@ -13,7 +13,7 @@ from mosaic_cp.config import Settings
 from mosaic_cp.connectors.base import RequestContext
 from mosaic_cp.connectors.factory import build_connector
 from mosaic_cp.connectors.google_ads import BASE_URL, GoogleAdsReadOnlyConnector, HttpRequest
-from mosaic_cp.connectors.live_transport import AccessLevelError, HttpxTransport
+from mosaic_cp.connectors.live_transport import AccessLevelError, AuthorizationError, HttpxTransport
 from mosaic_cp.connectors.mock_google_ads import MockGoogleAdsConnector
 from mosaic_cp.connectors.oauth import SCOPE, TOKEN_URL, RefreshingAccessToken
 from mosaic_cp.errors import AuthExpiredError, RateLimitedError, TransientUpstreamError, WriteDisabledError
@@ -125,11 +125,44 @@ def test_live_transport_blocks_non_read_paths_before_network(path):
     (503, {}, TransientUpstreamError),
     (403, {"error": {"status": "PERMISSION_DENIED", "details": [{"errors": [{"errorCode": {
         "authorizationError": "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION"}}]}]}}, AccessLevelError),
+    (403, {"error": {"details": [{"errors": [{"errorCode": {
+        "authorizationError": "USER_PERMISSION_DENIED"}}]}]}}, AuthorizationError),
+    (403, {"error": {"details": [{"errors": [{"errorCode": {
+        "authorizationError": "DEVELOPER_TOKEN_PROHIBITED"}}]}]}}, AuthorizationError),
 ])
 def test_live_transport_maps_errors(status, body, exc):
     t = _ads_transport(lambda req: httpx.Response(status, json=body))
     with pytest.raises(exc):
         _connector(t).list_accessible_customers()
+
+
+def test_error_messages_tell_the_user_what_to_do():
+    def run(code):
+        body = {"error": {"details": [{"errors": [{"errorCode": {"authorizationError": code}}]}]}}
+        t = _ads_transport(lambda req: httpx.Response(403, json=body))
+        with pytest.raises(Exception) as e:
+            _connector(t).list_accessible_customers()
+        return str(e.value)
+    assert "Explorer access" in run("CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION")
+    assert "--login-customer-id" in run("USER_PERMISSION_DENIED")
+    assert "new Cloud project" in run("SOMETHING_NEW")
+
+
+def test_developer_token_is_optional_and_only_sent_when_configured(memory_keyring):
+    seen = []
+
+    def handler(req):
+        seen.append(dict(req.headers))
+        return httpx.Response(200, json={"resourceNames": []})
+
+    set_secret("keychain://mosaic-google-ads/developer-token", "legacy-dev-token")
+    t = _ads_transport(handler)
+    GoogleAdsReadOnlyConnector(api_version="v26", access_token_provider=lambda: "tok", transport=t,
+                               developer_token_provider=lambda: get_secret(
+                                   "keychain://mosaic-google-ads/developer-token")).list_accessible_customers()
+    _connector(_ads_transport(handler)).list_accessible_customers()
+    assert seen[0]["developer-token"] == "legacy-dev-token" and "developer-token" not in seen[1]
+    assert Settings().google_ads_developer_token_ref == ""
 
 
 def test_factory_live_requires_pinned_version_and_mock_is_default():

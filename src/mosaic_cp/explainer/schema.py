@@ -32,8 +32,13 @@ class Window(BaseModel):
 
 
 class Fact(BaseModel):
+    """`metric` is a path into evidence.values (e.g. "ratio", "current.cost_micros",
+    "days[2].utilization") and `value` must be exactly the value found there. The statement
+    may only use numbers derived from that one value; the server renders its own text."""
+
     model_config = ConfigDict(extra="forbid")
-    metric: str = Field(min_length=1, max_length=80)
+    metric: str = Field(min_length=1, max_length=80, pattern=r"^[a-z_]+(\[\d+\])?(\.[a-z_]+(\[\d+\])?)*$")
+    value: str = Field(min_length=1, max_length=40)
     statement: str = Field(min_length=1, max_length=400)
     source_row_ids: list[str] = Field(min_length=1, max_length=200)
 

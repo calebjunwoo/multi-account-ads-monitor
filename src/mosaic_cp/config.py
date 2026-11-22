@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     google_ads_client_id_ref: str = "keychain://mosaic-google-ads/oauth-client-id"
     google_ads_client_secret_ref: str = "keychain://mosaic-google-ads/oauth-client-secret"
     google_ads_refresh_token_ref: str = "keychain://mosaic-google-ads/refresh-token"
+    # OPTIONAL, legacy: developer tokens were sunset on 2026-09-09 and are ignored by the API
+    # (future versions will reject them). Leave empty; only set if Google asks for it again.
+    google_ads_developer_token_ref: str = ""
 
     # Hard safety switch. The MVP refuses to start if this is anything but false.
     write_enabled: bool = False

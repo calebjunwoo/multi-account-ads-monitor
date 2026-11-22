@@ -2,13 +2,21 @@
 
 1. SCHEMA_INVALID          — not one JSON object matching `Explanation` (extra keys, unknown action...)
 2. ID_MISMATCH / SIGNAL_MISMATCH / WINDOW_MISMATCH — must echo the anomaly it was given
-3. UNKNOWN_ROW_ID          — every cited row id must be in the evidence
-4. NUMBER_NOT_IN_EVIDENCE  — every number in free text must be derivable from the evidence
-5. DATE_NOT_IN_EVIDENCE    — every ISO date in free text must appear in the evidence
-6. CAUSAL_OVERCLAIM / HYPOTHESIS_NOT_HEDGED — hypotheses are possibilities, never certainties
-7. CONFIDENCE_MISMATCH     — confidence is graded by the application, the model must echo it
-8. ACTION_INCONSISTENT     — fire -> a CHECK_*/REVIEW action, no_fire -> NO_ACTION,
+3. UNKNOWN_METRIC / FACT_VALUE_MISMATCH — each fact names a path in evidence.values and
+                             repeats exactly the value stored there
+4. UNKNOWN_ROW_ID          — cited row ids must belong to the part of the evidence the metric
+                             comes from (current / baseline)
+5. NUMBER_NOT_IN_EVIDENCE  — numbers in a fact statement must derive from THAT fact's value;
+                             numbers in limitations must derive from the evidence
+   NUMBER_IN_HYPOTHESIS    — hypotheses carry no numbers at all
+   NUMBER_WORD             — spelled-out quantities ("두 배", "twice", "절반") are not allowed
+6. DATE_NOT_IN_EVIDENCE    — every ISO date in free text must appear in the evidence
+7. CAUSAL_OVERCLAIM / HYPOTHESIS_NOT_HEDGED — causes are never stated as facts, anywhere
+8. CONFIDENCE_MISMATCH     — confidence is graded by the application, the model must echo it
+9. ACTION_INCONSISTENT     — fire -> a CHECK_*/REVIEW action, no_fire -> NO_ACTION,
                              hold -> WAIT_FOR_DATA and the hold reason in limitations
+Accepted facts are re-rendered by the server (`render_fact`) from metric + value, so the
+model's own wording is never what a reviewer relies on.
 """
 from __future__ import annotations
 
@@ -24,7 +32,10 @@ from pydantic import ValidationError
 from mosaic_cp.explainer.schema import Action, Explanation
 
 _DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-_NUM = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+_NUM = re.compile(r"(?<![\d.])-?\d[\d,]*(?:\.\d+)?")
+_PATH_PART = re.compile(r"^([a-z_]+)(?:\[(\d+)\])?$")
+_NUMBER_WORDS = re.compile(r"(두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*배|절반|반토막|\b(twice|double|doubled|triple|"
+                           r"tripled|half|halved|quadruple)\b", re.IGNORECASE)
 _CAUSAL = ("확실", "때문이다", "때문임", "원인은", "확정", "틀림없", "분명히", "입증",
            "certainly", "definitely", "caused by", "proves", "is due to", "because of")
 _HEDGE = ("가능성", "추정", "보임", "수 있", "may ", "might", "could", "possibly", "likely")
@@ -93,9 +104,79 @@ def _matches(n: Decimal, allowed: set[Decimal]) -> bool:
     return any(a.quantize(q) == n for a in allowed if abs(a) < Decimal(10) ** 24)
 
 
-def _texts(e: Explanation) -> list[str]:
-    return ([f.statement for f in e.facts] + [f.metric for f in e.facts]
-            + list(e.hypotheses) + list(e.limitations))
+def resolve(values: Any, path: str) -> tuple[bool, Any]:
+    cur = values
+    for part in path.split("."):
+        m = _PATH_PART.match(part)
+        if not m or not isinstance(cur, dict) or m.group(1) not in cur:
+            return False, None
+        cur = cur[m.group(1)]
+        if m.group(2) is not None:
+            i = int(m.group(2))
+            if not isinstance(cur, list) or i >= len(cur):
+                return False, None
+            cur = cur[i]
+    return True, cur
+
+
+def _same_number(text_value: str, v: Any) -> bool:
+    try:
+        return Decimal(text_value.replace(",", "")) == Decimal(str(v))
+    except InvalidOperation:
+        return False
+
+
+def _derived(path: str, v: Any) -> set[Decimal]:
+    d = Decimal(str(v))
+    out = {d}
+    leaf = path.split(".")[-1].split("[")[0]
+    if "micros" in leaf:
+        out.add(d / _MICROS)
+    if leaf in ("ratio", "clicks_ratio", "utilization"):
+        out |= {d * 100, (d - 1) * 100, (1 - d) * 100}
+    return out
+
+
+def _span_days(evidence: dict[str, Any]) -> set[Decimal]:
+    out = set()
+    for span in ("window", "baseline"):
+        w = evidence.get(span)
+        if w:
+            out.add(Decimal((date.fromisoformat(w["to"]) - date.fromisoformat(w["from"])).days + 1))
+    return out
+
+
+def _scan(text_: str, allowed: set[Decimal], dates: set[str]) -> set[str]:
+    errs = set()
+    for m in _DATE.finditer(text_):
+        if m.group(0) not in dates:
+            errs.add("DATE_NOT_IN_EVIDENCE")
+    for m in _NUM.finditer(_DATE.sub(" ", text_)):
+        try:
+            n = Decimal(m.group(0).replace(",", ""))
+        except InvalidOperation:
+            errs.add("NUMBER_NOT_IN_EVIDENCE")
+            continue
+        if not _matches(n, allowed):
+            errs.add("NUMBER_NOT_IN_EVIDENCE")
+    if _NUMBER_WORDS.search(text_):
+        errs.add("NUMBER_WORD")
+    return errs
+
+
+_LABELS = {"cost_micros": "비용(micros)", "conversions": "전환수", "clicks": "클릭수", "ratio": "비율",
+           "clicks_ratio": "클릭 비율", "utilization": "예산 사용률", "cpa_micros": "CPA(micros)",
+           "avg_daily_cost_micros": "일평균 비용(micros)", "expected_conversions_in_window": "기대 전환수",
+           "daily_budget_micros": "일예산(micros)", "days_at_or_above_warn": "임계 이상 일수"}
+
+
+def render_fact(metric: str, value: str, currency: str) -> str:
+    """Server-side wording for an accepted fact (the model's statement is not reused)."""
+    parts = metric.split(".")
+    scope = {"current": "현재 구간", "baseline": "비교 구간", "days": "일별"}.get(parts[0].split("[")[0], "")
+    leaf = parts[-1].split("[")[0]
+    unit = f" {currency}" if "micros" in leaf else ""
+    return f"{scope + ' ' if scope else ''}{_LABELS.get(leaf, leaf)} = {value}{unit}"
 
 
 def validate(raw: str, *, anomaly_id: str, account_id: str, evidence: dict[str, Any]) -> ValidationResult:
@@ -114,35 +195,44 @@ def validate(raw: str, *, anomaly_id: str, account_id: str, evidence: dict[str, 
         errors.append("WINDOW_MISMATCH")
 
     rows = evidence.get("source_row_ids") or {}
-    known = {r for part in rows.values() for r in part}
-    if any(r not in known for f in exp.facts for r in f.source_row_ids):
-        errors.append("UNKNOWN_ROW_ID")
-
+    values = evidence.get("values") or {}
     nums, dates = _allowed(evidence)
-    bad_num = bad_date = False
-    for t in _texts(exp):
-        for m in _DATE.finditer(t):
-            if m.group(0) not in dates:
-                bad_date = True
-        stripped = _DATE.sub(" ", t)
-        for m in _NUM.finditer(stripped):
-            try:
-                n = Decimal(m.group(0).replace(",", ""))
-            except InvalidOperation:
-                bad_num = True
-                continue
-            if not _matches(n, nums):
-                bad_num = True
-    if bad_num:
-        errors.append("NUMBER_NOT_IN_EVIDENCE")
-    if bad_date:
-        errors.append("DATE_NOT_IN_EVIDENCE")
+    spans = _span_days(evidence)
+    errs: set[str] = set()
 
-    low = [h.lower() for h in exp.hypotheses]
-    if any(c in h for h in low for c in _CAUSAL):
-        errors.append("CAUSAL_OVERCLAIM")
-    elif any(not any(k in h for k in _HEDGE) for h in low):
-        errors.append("HYPOTHESIS_NOT_HEDGED")
+    for f in exp.facts:
+        found, v = resolve(values, f.metric)
+        if not found or isinstance(v, (dict, list)) or v is None:
+            errs.add("UNKNOWN_METRIC")
+            continue
+        if not _same_number(f.value, v):
+            errs.add("FACT_VALUE_MISMATCH")
+        part = f.metric.split(".")[0].split("[")[0]
+        scope = set(rows.get(part, [])) if part in ("current", "baseline") else \
+            {r for p in rows.values() for r in p}
+        if part == "days":
+            scope = set(rows.get("current", []))
+        if any(r not in scope for r in f.source_row_ids):
+            errs.add("UNKNOWN_ROW_ID")
+        own = _derived(f.metric, v) | spans
+        errs |= _scan(f.statement, own, dates)
+
+    for h in exp.hypotheses:
+        if _NUM.search(_DATE.sub(" ", h)) or _DATE.search(h):
+            errs.add("NUMBER_IN_HYPOTHESIS")
+        if _NUMBER_WORDS.search(h):
+            errs.add("NUMBER_WORD")
+    for t in exp.limitations:
+        errs |= _scan(t, nums, dates)
+
+    free = [f.statement for f in exp.facts] + list(exp.hypotheses) + list(exp.limitations)
+    low = [t.lower() for t in free]
+    if any(c in t for t in low for c in _CAUSAL):
+        errs.add("CAUSAL_OVERCLAIM")
+    elif any(not any(k in h.lower() for k in _HEDGE) for h in exp.hypotheses):
+        errs.add("HYPOTHESIS_NOT_HEDGED")
+    # keep a stable order for reports
+    errors.extend(sorted(errs))
 
     if exp.confidence.value != required_confidence(evidence):
         errors.append("CONFIDENCE_MISMATCH")

@@ -93,25 +93,35 @@ def exchange_and_store(*, code: str, client_id: str, client_secret: str, redirec
     return scope
 
 
-def wait_for_redirect(server: HTTPServer, timeout_s: float = 300.0) -> str:
+def wait_for_redirect(server: HTTPServer, expected_state: str, timeout_s: float = 300.0) -> str:
+    """Serve until a request with the right state arrives (or timeout). Stray local requests
+    get a 400 and do not end the flow."""
+    import time
     captured: dict[str, str] = {}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
-            captured["path"] = self.path
-            self.send_response(200)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            ok = q.get("state", [""])[0] == expected_state
+            if ok:
+                captured["path"] = self.path
+            self.send_response(200 if ok else 400)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write("<p>Mosaic: 연결 완료. 이 탭을 닫아도 됩니다.</p>".encode())
+            msg = "<p>Mosaic: 연결 완료. 이 탭을 닫아도 됩니다.</p>" if ok else "<p>bad request</p>"
+            self.wfile.write(msg.encode())
 
         def log_message(self, *args):  # silence: the URL contains the auth code
             pass
 
     server.RequestHandlerClass = Handler
-    server.timeout = timeout_s
-    server.handle_request()
-    if "path" not in captured:
-        raise ConsentError("timed out waiting for the browser redirect")
+    deadline = time.monotonic() + timeout_s
+    while "path" not in captured:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ConsentError("timed out waiting for the browser redirect")
+        server.timeout = remaining
+        server.handle_request()
     return captured["path"]
 
 
@@ -131,9 +141,13 @@ def run_consent(*, client_id_ref: str, client_secret_ref: str, refresh_token_ref
     url = build_auth_url(client_id=cid, redirect_uri=redirect_uri, state=state, pkce=pkce)
     say("Opening the browser for Google sign-in (scope: Google Ads).")
     if not open_browser(url):
-        say(f"Could not open a browser. Open this URL yourself:\n{url}")
+        import sys
+        if sys.stdout.isatty():  # never write the in-flight URL (state) into captured logs
+            say(f"Could not open a browser. Open this URL yourself:\n{url}")
+        else:
+            raise ConsentError("could not open a browser; run this script in an interactive terminal")
     try:
-        code = parse_callback(wait_for_redirect(server), state)
+        code = parse_callback(wait_for_redirect(server, state), state)
     finally:
         server.server_close()
     scope = exchange_and_store(code=code, client_id=cid, client_secret=csec, redirect_uri=redirect_uri,
