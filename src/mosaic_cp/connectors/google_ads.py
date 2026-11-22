@@ -8,10 +8,14 @@ What exists here:
   listAccessibleCustomers may pass. Any `:mutate` path raises before a request
   object is built.
 
-What is deliberately missing: a live HTTP transport. Wiring one in requires an
-approved real-account step (OAuth consent, developer-token status, Cloud project
-linkage) — see docs/google-ads-readonly-connection.md. The API version is not
-hard-coded; it must be pinned from the official release notes via config.
+The default transport refuses to send anything. The live transport
+(`live_transport.HttpxTransport`) is only built when MOSAIC_ADS_CONNECTOR=live —
+see docs/connect-real-account.md. The API version is not hard-coded; it is pinned
+via config from the official release notes.
+
+Developer tokens were sunset on 2026-09-09 (access is now tied to the Google Cloud
+project of the OAuth client) and are ignored by the API, so the header is only sent
+if a provider is explicitly given.
 """
 from __future__ import annotations
 
@@ -115,8 +119,8 @@ class GoogleAdsReadOnlyConnector:
         self,
         *,
         api_version: str,
-        developer_token_provider: Callable[[], str],
         access_token_provider: Callable[[], str],
+        developer_token_provider: Callable[[], str] | None = None,
         transport: Transport = _disabled_transport,
     ) -> None:
         if not _API_VERSION.match(api_version):
@@ -132,9 +136,10 @@ class GoogleAdsReadOnlyConnector:
     def build_headers(self, login_customer_id: str | None) -> dict[str, str]:
         headers = {
             "Authorization": f"Bearer {self._access_token()}",
-            "developer-token": self._developer_token(),
             "Content-Type": "application/json",
         }
+        if self._developer_token is not None:  # legacy, ignored by the API since 2026-09-09
+            headers["developer-token"] = self._developer_token()
         if login_customer_id:
             headers["login-customer-id"] = normalize_customer_id(login_customer_id)
         return headers
@@ -155,6 +160,10 @@ class GoogleAdsReadOnlyConnector:
         # searchStream returns a list of batches; search returns one object.
         batches = payload if isinstance(payload, list) else [payload]
         return [r for b in batches for r in b.get("results", [])]
+
+    def search(self, ctx: RequestContext, query: str) -> list[dict]:
+        """Run one read-only GAQL query (searchStream) and return the result rows."""
+        return self._results(self._send(self.build_search_request(ctx, query)))
 
     # ---- ReadOnlyAdsConnector --------------------------------------------
     def list_accessible_customers(self) -> list[str]:
