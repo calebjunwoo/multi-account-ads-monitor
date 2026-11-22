@@ -295,3 +295,13 @@ def test_smoke_fails_cleanly_on_test_only_access():
 
 def test_token_endpoint_constant():
     assert TOKEN_URL == "https://oauth2.googleapis.com/token"
+
+
+def test_gitignore_blocks_google_credential_files():
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    for name in ("client_secret_123-abc.apps.googleusercontent.com.json", "credentials.json",
+                 "my-service-account.json", "secrets/key.json", "key.p12"):
+        r = subprocess.run(["git", "check-ignore", "-q", name], cwd=root, check=False)
+        assert r.returncode == 0, f"{name} is not git-ignored"
