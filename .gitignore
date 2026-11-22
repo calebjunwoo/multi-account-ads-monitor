@@ -8,3 +8,12 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 .mypy_cache/
+
+# Google OAuth / service-account credentials must never be committed.
+# Keep the downloaded client JSON outside the repo (e.g. ~/Downloads) and delete it after
+# scripts/connect_google_ads.py has copied it into the Keychain.
+client_secret*.json
+*credentials*.json
+*service-account*.json
+*.p12
+secrets/
