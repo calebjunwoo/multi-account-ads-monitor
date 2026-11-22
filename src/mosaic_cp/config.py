@@ -32,8 +32,14 @@ class Settings(BaseSettings):
     llm_api_key_ref: str = "keychain://mosaic-llm/api-key"
     llm_model: str = ""
 
-    # Which connector the API uses. Only "mock" is wired in W1.
+    # Which connector the API uses: "mock" (default) or "live" (read-only Google Ads REST).
     ads_connector: str = "mock"
+
+    # Live connector (MCP-002). Values here are references, never secrets.
+    google_ads_api_version: str = ""          # pin from release notes, e.g. v26
+    google_ads_client_id_ref: str = "keychain://mosaic-google-ads/oauth-client-id"
+    google_ads_client_secret_ref: str = "keychain://mosaic-google-ads/oauth-client-secret"
+    google_ads_refresh_token_ref: str = "keychain://mosaic-google-ads/refresh-token"
 
     # Hard safety switch. The MVP refuses to start if this is anything but false.
     write_enabled: bool = False

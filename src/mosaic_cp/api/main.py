@@ -70,10 +70,8 @@ def create_app(
     if settings.write_enabled:  # belt and braces; Settings already rejects it
         raise RuntimeError("write paths must be disabled in the MVP")
     if connector is None:
-        if settings.ads_connector != "mock":
-            raise RuntimeError("only the mock connector is wired in W1")
-        from mosaic_cp.connectors.mock_google_ads import sample_connector
-        connector = sample_connector()
+        from mosaic_cp.connectors.factory import build_connector
+        connector = build_connector(settings)
 
     app = FastAPI(title="Mosaic Control Plane", version="0.1.0")
     app.state.settings = settings
