@@ -3,14 +3,17 @@
 여러 Google Ads 계정을 **읽기 전용으로** 관찰하고, 성과 이상을 근거와 함께 설명하며, 변경안은 사람 승인 워크플로에만 올리는 운영 도구의 백엔드.
 원칙: `Read-only first → Suggest → Simulate → Approve → (별도 허가 시) Execute`. **MVP에는 광고 계정을 바꾸는 경로가 없다.**
 
-현재 단계: 기획서 7장 W1(연결 설계·mock 커넥터) + W2(스키마·멱등 동기화·스케줄러·대조 리포트 형식) + W3(규칙 기반 이상 감지·anomalies API).
+현재 단계: 기획서 7장 W1~W5 백엔드 — 연결 설계·mock 커넥터, 스키마·멱등 동기화·스케줄러·대조 리포트 형식, 규칙 기반 이상 감지, AI 설명기 계약·검증기·평가셋(가짜 모델), 제안 검토·승인 상태 머신. 실계정 읽기 전용 연결(MCP-002)은 **준비만 됨** — [docs/connect-real-account.md](docs/connect-real-account.md).
 **실제 Google 계정 연결 없음**, 화면 없음. **실데이터 대조는 아직 하지 않음**(대조 리포트는 mock 기준으로만 생성).
 
 | 문서 | 내용 |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 시작 점검 결과, 구성, DB·격리·동기화·API 설계 |
 | [docs/google-ads-readonly-connection.md](docs/google-ads-readonly-connection.md) | 인증·시크릿, `login-customer-id` vs `customer_id`, 계정 1개 읽기 전용 smoke test 설계, 확인 필요 항목 |
+| [docs/connect-real-account.md](docs/connect-real-account.md) | **사용자용** 실계정 연결 안내(Cloud 프로젝트, Explorer 접근, OAuth, Keychain, smoke test) — 공식 문서 확인일 2026-11-23 |
 | [docs/detection-rules.md](docs/detection-rules.md) | 이상 감지 규칙 4종, 보류 조건, evidence JSON 형식 |
+| [docs/explainer-and-review.md](docs/explainer-and-review.md) | AI 설명기 계약·검증 규칙, 제안 상태 머신·역할 |
+| [docs/reports/explainer-eval.md](docs/reports/explainer-eval.md) | 설명기 평가 리포트 42건 (**가짜 모델 기준**, 실제 LLM 미평가) |
 | [docs/reports/reconciliation-mock-sample.md](docs/reports/reconciliation-mock-sample.md) | 대조 리포트 예시 (**mock 기준, 실데이터 대조 미완료**) |
 
 ## 요구 사항
@@ -97,15 +100,18 @@ curl -s -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <user>" "localhost:8791/api/v1
 
 테스트는 `mosaic_control_plane` DB 안의 전용 스키마 `mcp_test`를 Alembic으로 만들고 끝나면 지운다(다른 DB·스키마는 건드리지 않음). 쿼리는 `mosaic_app` 역할로 실행해 RLS를 실제로 검증한다.
 
-### 최근 결과 (2026-11-21, Python 3.15.2, PostgreSQL 18.7)
+### 최근 결과 (2026-11-23, Python 3.15.2, PostgreSQL 18.7)
 
 ```text
-167 passed, 1 warning
+268 passed, 1 warning
 ruff check: All checks passed!   mypy: Success: no issues found in 21 source files
 ```
 
 | 파일 | 개수 | 다루는 것 |
 |---|---|---|
+| `test_explainer.py` | 53 | 평가셋 42건(이상 10·정상 10·누락/지연 10·악성 출력 12) 전부 통과 게이트, 숫자·날짜·row id 검증, 인과 단정 거부, 신뢰도는 앱이 산정, 캠페인 이름 등 비신뢰 텍스트 미전달 |
+| `test_review.py` | 27 | 분석→초안→제출→승인/반려/만료, 잘못된 역할·자기 승인·타 테넌트 차단, **DB 트리거로 승인 우회 차단**(직접 SQL 포함), 승인 후에도 실행 불가 |
+| `test_live_connector.py` | 21 | live 전송 허용 경로만, `:mutate` 네트워크 전 차단, 401/429/5xx/접근 수준 오류 매핑, 토큰 갱신, OAuth PKCE·state·Keychain 저장(토큰 미출력), smoke test 쓰기 0건 — 네트워크·실제 Keychain 미사용 |
 | `test_rules.py` | 31 | **손으로 만든 이상 판정 사례**: CPA 상승, 지출 급증, 전환 급감, 예산 소진 위험의 경계값, 보류(STALE/MISSING/INSUFFICIENT_SAMPLE/CONVERSION_LAG/NO_BUDGET), evidence 계약 |
 | `test_detection.py` | 11 | mock 51일 이력 → 동기화 → 감지 → API. evidence row id가 실제 같은 테넌트 행인지, 다시 실행해도 멱등인지, 테넌트 격리 |
 | `test_scheduler.py` | 14 | 계정 현지 시각 슬롯, 계획 멱등, 429 백오프 후 성공, 토큰 만료 시 실패·계획 중단, 최대 시도 후 dead, 죽은 워커의 작업 회수, freshness(stale 표시) |
@@ -132,6 +138,6 @@ ruff check: All checks passed!   mypy: Success: no issues found in 21 source fil
 - 앱 DB 역할이 RLS를 우회하는 역할이면 앱이 뜨지 않는다.
 
 ## 다음 작업 3개
-1. **MCP-002 실계정 1개 읽기 전용 smoke test (사용자 승인 필요)** — `docs/google-ads-readonly-connection.md` §5 체크리스트 확인 → httpx transport 추가 → 캠페인 ID 조회, 쓰기 0건. 이후 대조 리포트를 **실데이터 기준**으로 다시 생성(현재는 mock 기준만).
-2. **W4 AI 설명기** — evidence JSON만 입력으로 받는 구조화 출력 + 결정론적 검증기(표에 없는 숫자, 존재하지 않는 row id 인용 시 거부), 30개 평가셋.
-3. **W5 검토 흐름** — anomaly 상태 전이(acknowledge/dismiss), proposals `draft → pending_review → approved/rejected/expired` 상태 머신, 실제 인증(OIDC)으로 헤더 인증 대체.
+1. **(사용자) 실계정 연결 → smoke test** — [docs/connect-real-account.md](docs/connect-real-account.md) 1~4단계. `PASSED`가 나오면 W1 통과.
+2. **실계정 읽기 동기화 + 실데이터 대조** — 승인 후 계정 1개를 lookback 동기화하고, 대조 리포트를 Google Ads 화면 값 30개와 비교해 다시 생성한다(지금은 mock 기준).
+3. **실제 LLM 연결 + 평가** — 제공자·모델을 정하고 키를 Keychain 참조로 넣은 뒤, 같은 42건 평가셋을 실제 모델로 돌려 통과율과 거절 사유를 기록한다. 이와 함께 실제 인증(OIDC)으로 개발용 헤더 인증을 대체한다(W5 남은 부분).

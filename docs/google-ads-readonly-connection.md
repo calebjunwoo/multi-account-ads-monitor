@@ -1,5 +1,9 @@
 # Google Ads 읽기 전용 연결 설계
 
+> **2026-11-23 갱신:** 실제 연결 절차는 [connect-real-account.md](connect-real-account.md)를 따른다.
+> 공식 문서 확인 결과 **developer token은 2026-09-09에 폐지**됐고 접근 수준은 Google Cloud 프로젝트에 붙는다.
+> 아래 표의 developer token 항목은 더 이상 필요 없다. 코드는 developer token을 보내지 않는다.
+
 > 상태: **설계만**. 실제 OAuth 동의, 토큰 발급, API 호출은 하지 않았다.
 > 아래 "확인 필요" 항목은 2026-11 기준 Google 공식 문서·콘솔에서 사용자가 직접 확인해야 한다(기획서 §3 주의사항).
 > API 버전은 코드에 박지 않는다 — 구현 시 공식 릴리스 노트에서 골라 `GOOGLE_ADS_API_VERSION`에 pin.
