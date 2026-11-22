@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     # Real authentication (OIDC/session) is W5.
     dev_header_auth: bool = False
 
+    # Explainer model: "fake" (deterministic, dev/tests) or "live" (placeholder; raises
+    # until a provider and key are approved). Fake output is never allowed on live data.
+    explainer_provider: str = "fake"
+    llm_api_key_ref: str = "keychain://mosaic-llm/api-key"
+    llm_model: str = ""
+
     # Which connector the API uses. Only "mock" is wired in W1.
     ads_connector: str = "mock"
 
