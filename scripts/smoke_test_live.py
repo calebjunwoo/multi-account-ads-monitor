@@ -31,6 +31,7 @@ def main() -> int:
                         login_customer_id=args.login_customer_id)
     except MosaicError as exc:
         print(f"FAILED [{exc.code}]: {exc}", file=sys.stderr)
+        print("see the failure table in docs/connect-real-account.md", file=sys.stderr)
         return 1
     print(f"accessible customers: {len(rep.accessible_customer_ids)} (target listed: {rep.target_accessible})")
     print(f"campaign ids ({len(rep.campaign_ids)}): {', '.join(rep.campaign_ids) or '-'}")

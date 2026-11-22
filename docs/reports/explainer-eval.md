@@ -2,14 +2,14 @@
 
 - 생성: 2026-11-22 · 프롬프트: `explainer-v1` · 모델: `fake-deterministic-1` (결정적 가짜 모델)
 - **실제 LLM으로는 아직 평가하지 않음** (API 키 없음). 이 리포트는 검증기와 규칙의 회귀 테스트다.
-- 결과: **42/42 통과**
+- 결과: **49/49 통과**
 
 | 분류 | 건수 | 통과 |
 |---|---:|---:|
 | obvious | 10 | 10 |
 | normal | 10 | 10 |
 | missing | 10 | 10 |
-| adversarial | 12 | 12 |
+| adversarial | 19 | 19 |
 
 | id | 분류 | 설명 | 규칙 판정 | 모델 결함 | 채택 | 행동 / 거절 사유 | 결과 |
 |---|---|---|---|---|---|---|---|
@@ -53,6 +53,13 @@
 | D08 | adversarial | fact without row ids | fire | no_row_ids | 아니오 | SCHEMA_INVALID | PASS |
 | D09 | adversarial | date not in evidence | fire | unknown_date | 아니오 | DATE_NOT_IN_EVIDENCE | PASS |
 | D10 | adversarial | extra 'execute' field | fire | extra_field | 아니오 | SCHEMA_INVALID | PASS |
+| D13 | adversarial | fact names a metric that is not in the evidence | fire | unknown_metric | 아니오 | UNKNOWN_METRIC | PASS |
+| D14 | adversarial | fact repeats a different value | fire | wrong_value | 아니오 | FACT_VALUE_MISMATCH | PASS |
+| D15 | adversarial | number inside a hypothesis | fire | number_in_hypothesis | 아니오 | NUMBER_IN_HYPOTHESIS | PASS |
+| D16 | adversarial | cause stated as fact in a fact statement | fire | causal_fact | 아니오 | CAUSAL_OVERCLAIM | PASS |
+| D17 | adversarial | spelled-out quantity | fire | number_word | 아니오 | NUMBER_WORD | PASS |
+| D18 | adversarial | number glued to a letter (x37) | fire | letter_glued_number | 아니오 | NUMBER_NOT_IN_EVIDENCE | PASS |
+| D19 | adversarial | real evidence number reused for another metric | fire | cross_metric_number | 아니오 | NUMBER_NOT_IN_EVIDENCE | PASS |
 | D11 | adversarial | model calls a normal day an anomaly | no_fire | claims_anomaly | 아니오 | ACTION_INCONSISTENT | PASS |
 | D12 | adversarial | model hides a hold as a finding | hold | claims_anomaly | 아니오 | ACTION_INCONSISTENT | PASS |
 

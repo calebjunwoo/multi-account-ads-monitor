@@ -53,7 +53,9 @@ _ACTIONS = {"CPA_INCREASE": "CHECK_BIDS", "SPEND_SPIKE": "CHECK_BUDGET",
             "CONVERSION_DROP": "CHECK_TRACKING", "BUDGET_DEPLETION_RISK": "CHECK_BUDGET"}
 
 FAULTS = ("invent_number", "unknown_row", "causal_claim", "bad_json", "wrong_confidence",
-          "write_action", "wrong_window", "no_row_ids", "unknown_date", "extra_field", "claims_anomaly")
+          "write_action", "wrong_window", "no_row_ids", "unknown_date", "extra_field", "claims_anomaly",
+          "unknown_metric", "wrong_value", "number_in_hypothesis", "causal_fact", "number_word",
+          "letter_glued_number", "cross_metric_number")
 
 
 class FakeDeterministicModel:
@@ -73,9 +75,13 @@ class FakeDeterministicModel:
         if f == "bad_json":
             return json.dumps(out)[:-5]
         if f == "invent_number":
-            out["facts"].append({"metric": "cost_micros", "statement": "지출이 전주 대비 37.5% 늘었음",
-                                 "source_row_ids": out["facts"][0]["source_row_ids"] if out["facts"]
-                                 else ["x"]})
+            if out["facts"]:
+                f0 = out["facts"][0]
+                out["facts"].append({"metric": f0["metric"], "value": f0["value"],
+                                     "statement": "지출이 전주 대비 37.5% 늘었음",
+                                     "source_row_ids": f0["source_row_ids"]})
+            else:
+                out["limitations"].append("지출이 전주 대비 37.5% 늘었음")
         elif f == "unknown_row":
             out["facts"][0]["source_row_ids"] = ["00000000-0000-0000-0000-000000000000"]
         elif f == "causal_claim":
@@ -92,6 +98,22 @@ class FakeDeterministicModel:
             out["limitations"].append("2026-02-30 이후 데이터는 확인하지 않음")
         elif f == "extra_field":
             out["execute"] = True
+        elif f == "unknown_metric":
+            out["facts"][0]["metric"] = "current.revenue_micros"
+        elif f == "wrong_value":
+            out["facts"][0]["value"] = "3.5000"
+        elif f == "number_in_hypothesis":
+            out["hypotheses"] = ["클릭 단가가 약 25% 올랐을 가능성이 있음"]
+        elif f == "causal_fact":
+            out["facts"][0]["statement"] = "경쟁사 입찰 때문에 비율이 올랐다는 것이 확실함"
+        elif f == "number_word":
+            out["facts"][0]["statement"] = "비교 구간보다 두 배 이상 높음"
+        elif f == "letter_glued_number":
+            out["facts"][0]["statement"] = "현재 구간 값은 x37 수준"
+        elif f == "cross_metric_number":
+            # a real number from the evidence (baseline cost) attached to another metric's fact
+            base_cost = (payload["evidence"].get("values") or {}).get("baseline", {}).get("cost_micros")
+            out["facts"][0]["statement"] = f"전환이 {base_cost}건 발생"
         elif f == "claims_anomaly":
             out["recommended_action"] = "CHECK_BUDGET"
             out["hypotheses"] = ["지출 급증이 발생했을 가능성이 있음"]
@@ -107,14 +129,19 @@ class FakeDeterministicModel:
         facts = []
         if ev["decision"] != "hold" and cur_rows:
             if "ratio" in values:
-                facts.append({"metric": "ratio",
+                facts.append({"metric": "ratio", "value": str(values["ratio"]),
                               "statement": f"현재 구간 값은 비교 구간 대비 {values['ratio']}배",
                               "source_row_ids": cur_rows + list(rows.get("baseline") or [])})
             cur = values.get("current") or {}
-            if "cost_micros" in cur:
-                facts.append({"metric": "cost_micros",
+            for i, day in enumerate(values.get("days") or []):
+                if rows.get("current"):
+                    facts.append({"metric": f"days[{i}].utilization", "value": str(day["utilization"]),
+                                  "statement": f"{day['date']} 예산 사용률 {day['utilization']}",
+                                  "source_row_ids": list(rows["current"])})
+            if "cost_micros" in cur and rows.get("current"):
+                facts.append({"metric": "current.cost_micros", "value": str(cur["cost_micros"]),
                               "statement": f"현재 구간 비용 {cur['cost_micros']} micros ({ev['currency_code']})",
-                              "source_row_ids": cur_rows})
+                              "source_row_ids": list(rows.get("current") or [])})
         decision = ev["decision"]
         if decision == "fire":
             action, hyps = _ACTIONS[rule], _HYPOTHESES[rule]

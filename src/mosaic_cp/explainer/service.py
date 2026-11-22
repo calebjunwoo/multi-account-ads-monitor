@@ -18,6 +18,7 @@ from mosaic_cp.errors import TenantScopeError
 from mosaic_cp.explainer.core import explain_evidence
 from mosaic_cp.explainer.provider import ModelProvider
 from mosaic_cp.explainer.schema import PROMPT_VERSION
+from mosaic_cp.explainer.validator import render_fact
 
 PROPOSAL_TTL = timedelta(days=7)
 _RISK = {"high": "high", "critical": "high", "medium": "medium"}
@@ -62,7 +63,9 @@ def analyze_anomaly(engine: Engine, provider: ModelProvider, *, tenant_id: uuid.
         ).scalar_one()
         proposal_id = None
         if res.ok and exp and a["evidence_json"]["decision"] == "fire":
-            facts = "; ".join(f["statement"] for f in exp["facts"])
+            # server-rendered facts; the model's own wording is not reused in the proposal
+            cur = a["evidence_json"].get("currency_code", "")
+            facts = "; ".join(render_fact(f["metric"], f["value"], cur) for f in exp["facts"])
             rationale = " / ".join(filter(None, [facts, *exp["hypotheses"]])) or exp["recommended_action"]
             proposal_id = conn.execute(
                 text("""INSERT INTO proposals (tenant_id, anomaly_id, analysis_id, action_type, diff_json,
