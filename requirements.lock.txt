@@ -12,3 +12,5 @@ ruff==0.17.6
 SQLAlchemy==2.1.9
 starlette==1.10.0
 uvicorn==0.54.0
+# fastapi 0.165.0 breaks with opentelemetry-api 1.46.0 (get_logger signature), so pin the last working release
+opentelemetry-api==1.45.0
