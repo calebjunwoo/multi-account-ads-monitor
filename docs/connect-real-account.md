@@ -75,7 +75,7 @@ https://console.cloud.google.com → 새 프로젝트를 만든다(예: `mosaic-
 ### 6. 인증 스크립트 실행 (본인 터미널에서)
 
 ```bash
-cd ~/AI.cowork/mosaic-control-plane
+cd multi-account-ads-monitor
 ```
 
 ```bash
