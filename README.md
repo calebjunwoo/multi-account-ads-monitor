@@ -1,5 +1,7 @@
 # Multi-account ads monitor
 
+[![CI](https://github.com/calebjunwoo/multi-account-ads-monitor/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/calebjunwoo/multi-account-ads-monitor/actions/workflows/ci.yml)
+
 A Python backend for agencies that look after many Google Ads accounts at once. It syncs account data read-only, flags unusual changes with the evidence behind them, has an LLM explain each flag, and puts any suggested change through a human approval step. The MVP has no code path that writes to an ad account.
 
 ## Problem
