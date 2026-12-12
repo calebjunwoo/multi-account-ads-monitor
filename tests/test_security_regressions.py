@@ -1,4 +1,4 @@
-"""Regression tests for issues found in the GPT (codex) second review."""
+"""Regression tests for security and data-integrity issues found in code review: header spoofing, RLS bypass, concurrent first calls, stale runs, rounding and overflow."""
 from datetime import date
 from decimal import Decimal
 

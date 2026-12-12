@@ -1,13 +1,12 @@
 # Mosaic Control Plane — Architecture (W1–W3)
 
-> 상태: 2026-11-21, 첫 개발 세션 결과. 실제 Google Ads 계정 연결은 **하지 않았음**(mock만).
-> 기획서: `01_MOSAIC_CONTROL_PLANE.md` v1.0 (2026-11-20).
+> 상태: 2026-11-21 기준. 실제 Google Ads 계정 연결은 **하지 않았음**(mock만).
 
-## 0. 시작 시점 점검 결과 (Codex 지시문 1번)
+## 0. 시작 시점 점검 결과
 
 | 항목 | 확인 결과 |
 |---|---|
-| 기존 Mosaic Desk 코드 | 이 컴퓨터에 없음(상위 세션에서 확인). 과거 설명된 `/operations` 화면·샘플 데이터 4개사는 **검증 불가** → 재사용 결정 보류, 백엔드부터 새로 시작 |
+| 기존 Mosaic Desk 코드 | 이 컴퓨터에 없음. 과거 설명된 `/operations` 화면·샘플 데이터 4개사는 **검증 불가** → 재사용 결정 보류, 백엔드부터 새로 시작 |
 | 저장소 | `mosaic-control-plane/` 새 git 저장소(커밋 없음). 다른 프로젝트(GENESIS, Revenue)와 코드·DB 공유 없음 |
 | 런타임 | Python **3.15.2** (기획서 권장 3.12/3.13과 다름). FastAPI 0.165 / SQLAlchemy 2.1 / Alembic 1.20 / psycopg 3.3 / pydantic 2.14 모두 3.15 휠로 설치·테스트 통과. `pyproject.toml`은 `>=3.12` 로 열어 둠 |
 | DB | PostgreSQL 18.7 (Homebrew, localhost, trust 인증), DB `mosaic_control_plane`. pgvector는 설치돼 있으나 이 프로젝트 W1/W2에선 미사용 |
@@ -127,10 +126,10 @@ ID 쌍만 알면 사칭 가능하므로 localhost 전용. 실제 인증(OIDC/세
 - CI(GitHub Actions)·ruff/mypy는 아직 없음.
 
 ## 8. 2차 검토 기록
-- 2026-11-21 GPT(codex exec, read-only)에 코드 검토를 맡겨 10건을 받았고, 직접 확인한 결과 모두 실제 문제여서 전부 수정했다:
+- 2026-11-21 읽기 전용 코드 리뷰에서 10건을 찾았고, 직접 확인한 결과 모두 실제 문제여서 전부 수정했다:
   헤더 사칭(기본 off), 빈 앱 역할 시 RLS 우회(기동 거부), `users` 전체 열람, 같은 키 동시 첫 호출 경쟁, `running` 고착(임대·전체 예외 처리),
   늦게 끝난 오래된 배치의 덮어쓰기(관측 시각 순서), sync_run FK 경계, 해시/numeric 반올림 불일치, CPA bigint 오버플로, 잘못된 컨텍스트의 체인 검증.
-  회귀 테스트: `tests/test_review_fixes.py`.
+  회귀 테스트: `tests/test_security_regressions.py`.
 
 ## 9. W2 마무리 + W3 (2026-11-21, 마이그레이션 0002)
 
@@ -162,7 +161,7 @@ ID 쌍만 알면 사칭 가능하므로 localhost 전용. 실제 인증(OIDC/세
 `.github/workflows/ci.yml`: ruff, mypy, 마이그레이션 왕복, pytest(PostgreSQL 17 서비스, Python 3.13).
 
 ### 2차 검토 (W2/W3, 2026-11-21)
-GPT(codex exec, read-only)에 W2/W3 변경분 검토를 맡겨 8건을 받았고, 확인 후 전부 수정했다(`tests/test_review2_fixes.py`):
+W2/W3 변경분 코드 리뷰에서 8건을 찾았고, 확인 후 전부 수정했다(`tests/test_worker_sync_regressions.py`):
 1. 회수된 작업·재시도된 sync_run을 이전 워커/시도가 덮어쓰던 문제 → `locked_by + attempts`, `sync_runs.attempt` 소유권 확인, 밀려난 시도는 `superseded`.
 2. `data_through`를 마지막 행 날짜로 잡아 0활동 날을 "데이터 없음"으로 보던 문제 → 성공한 sync_runs의 **수집 범위**(`covered_ranges`)로 판단, 범위 밖은 `MISSING_DATA`.
 3. 비교 구간 비용 0 → 0으로 나누기 → `INSUFFICIENT_SAMPLE` 보류.

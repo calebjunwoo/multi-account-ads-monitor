@@ -1,4 +1,4 @@
-"""Regression tests for the second GPT (codex) review of W2/W3."""
+"""Regression tests for W2/W3 worker ownership, data coverage, zero-cost comparisons and budget-rate edge cases."""
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
