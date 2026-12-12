@@ -1,8 +1,8 @@
 """Test harness.
 
-Uses ONLY the `mosaic_control_plane` database, inside a dedicated schema
+Uses ONLY the `ads_monitor` database, inside a dedicated schema
 (`mcp_test`) that is created by the Alembic migration and dropped afterwards.
-Queries run as the NOLOGIN, non-superuser role `mosaic_app` so RLS is real.
+Queries run as the NOLOGIN, non-superuser role `ads_monitor_app` so RLS is real.
 """
 from __future__ import annotations
 
@@ -16,15 +16,15 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
-from mosaic_cp import repository
-from mosaic_cp.config import Settings
-from mosaic_cp.connectors.mock_google_ads import sample_connector
-from mosaic_cp.db import make_engine, provisioning_tx, tenant_tx
+from ads_monitor import repository
+from ads_monitor.config import Settings
+from ads_monitor.connectors.mock_google_ads import sample_connector
+from ads_monitor.db import make_engine, provisioning_tx, tenant_tx
 
 ROOT = Path(__file__).resolve().parents[1]
-DB_URL = os.environ.get("MOSAIC_TEST_DATABASE_URL", "postgresql+psycopg:///mosaic_control_plane")
+DB_URL = os.environ.get("ADS_MONITOR_TEST_DATABASE_URL", "postgresql+psycopg:///ads_monitor")
 SCHEMA = "mcp_test"
-APP_ROLE = "mosaic_app"
+APP_ROLE = "ads_monitor_app"
 
 ALL_TABLES = ("analyses, sync_jobs, detection_runs, execution_requests, approvals, proposals, anomalies, "
               "campaign_daily_metrics, "

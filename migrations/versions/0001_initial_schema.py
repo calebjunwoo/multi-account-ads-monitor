@@ -242,14 +242,14 @@ CREATE TABLE execution_requests (
     UNIQUE (tenant_id, idempotency_key)
 );
 
-CREATE FUNCTION mosaic_block_execution() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION adsmon_block_execution() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION 'execution_requests are disabled in the MVP (P1 execution gate not approved)'
         USING ERRCODE = 'insufficient_privilege';
 END $$;
 CREATE TRIGGER execution_requests_disabled
     BEFORE INSERT OR UPDATE ON execution_requests
-    FOR EACH ROW EXECUTE FUNCTION mosaic_block_execution();
+    FOR EACH ROW EXECUTE FUNCTION adsmon_block_execution();
 
 CREATE TABLE audit_events (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -269,13 +269,13 @@ CREATE TABLE audit_events (
 );
 CREATE INDEX audit_events_tenant_seq ON audit_events (tenant_id, seq);
 
-CREATE FUNCTION mosaic_audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION adsmon_audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION 'audit_events is append-only' USING ERRCODE = 'insufficient_privilege';
 END $$;
 CREATE TRIGGER audit_events_append_only
     BEFORE UPDATE OR DELETE ON audit_events
-    FOR EACH ROW EXECUTE FUNCTION mosaic_audit_append_only();
+    FOR EACH ROW EXECUTE FUNCTION adsmon_audit_append_only();
 """
 
 RLS_TEMPLATE = """
@@ -291,13 +291,13 @@ GRANTS_SQL = """
 DO $$
 DECLARE s text := current_schema();
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mosaic_app') THEN
-    EXECUTE format('GRANT USAGE ON SCHEMA %I TO mosaic_app', s);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA %I TO mosaic_app', s);
-    EXECUTE format('REVOKE UPDATE, DELETE ON %I.audit_events FROM mosaic_app', s);
-    EXECUTE format('REVOKE INSERT, UPDATE ON %I.tenants FROM mosaic_app', s);
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ads_monitor_app') THEN
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO ads_monitor_app', s);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA %I TO ads_monitor_app', s);
+    EXECUTE format('REVOKE UPDATE, DELETE ON %I.audit_events FROM ads_monitor_app', s);
+    EXECUTE format('REVOKE INSERT, UPDATE ON %I.tenants FROM ads_monitor_app', s);
     -- users has no tenant_id/RLS: the runtime role must not enumerate identities.
-    EXECUTE format('REVOKE ALL ON %I.users FROM mosaic_app', s);
+    EXECUTE format('REVOKE ALL ON %I.users FROM ads_monitor_app', s);
   END IF;
 END $$;
 """
@@ -318,7 +318,7 @@ def downgrade() -> None:
         DROP TABLE IF EXISTS execution_requests, approvals, proposals, anomalies,
             campaign_daily_metrics, campaigns, sync_runs, connections, ad_accounts,
             audit_events, memberships, users, tenants CASCADE;
-        DROP FUNCTION IF EXISTS mosaic_block_execution();
-        DROP FUNCTION IF EXISTS mosaic_audit_append_only();
+        DROP FUNCTION IF EXISTS adsmon_block_execution();
+        DROP FUNCTION IF EXISTS adsmon_audit_append_only();
         """
     )

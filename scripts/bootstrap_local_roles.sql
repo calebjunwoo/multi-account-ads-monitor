@@ -3,7 +3,7 @@
 -- (table owners and superusers bypass RLS). NOLOGIN: nobody can connect as it.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mosaic_app') THEN
-    CREATE ROLE mosaic_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ads_monitor_app') THEN
+    CREATE ROLE ads_monitor_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
   END IF;
 END $$;

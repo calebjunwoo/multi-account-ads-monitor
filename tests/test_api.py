@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from mosaic_cp.api.main import create_app
+from ads_monitor.api.main import create_app
 
 
 @pytest.fixture

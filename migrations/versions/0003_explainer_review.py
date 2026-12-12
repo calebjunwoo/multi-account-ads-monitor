@@ -67,7 +67,7 @@ ALTER TABLE proposals
 CREATE UNIQUE INDEX proposals_one_per_analysis ON proposals (tenant_id, analysis_id)
     WHERE analysis_id IS NOT NULL;
 
-CREATE FUNCTION mosaic_proposal_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION adsmon_proposal_transition() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
         IF NEW.status NOT IN ('draft', 'needs_review') THEN
@@ -140,10 +140,10 @@ END $$;
 
 CREATE TRIGGER proposals_state_machine
     BEFORE INSERT OR UPDATE ON proposals
-    FOR EACH ROW EXECUTE FUNCTION mosaic_proposal_transition();
+    FOR EACH ROW EXECUTE FUNCTION adsmon_proposal_transition();
 
 -- approvals are append-only and only for proposals under review
-CREATE FUNCTION mosaic_approval_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION ads_monitor_approval_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP <> 'INSERT' THEN
         RAISE EXCEPTION 'approvals are append-only' USING ERRCODE = 'insufficient_privilege';
@@ -159,7 +159,7 @@ BEGIN
 END $$;
 CREATE TRIGGER approvals_guard
     BEFORE INSERT OR UPDATE OR DELETE ON approvals
-    FOR EACH ROW EXECUTE FUNCTION mosaic_approval_guard();
+    FOR EACH ROW EXECUTE FUNCTION ads_monitor_approval_guard();
 CREATE UNIQUE INDEX approvals_one_per_proposal ON approvals (tenant_id, proposal_id);
 """
 
@@ -172,12 +172,12 @@ CREATE POLICY tenant_isolation ON analyses
 DO $$
 DECLARE s text := current_schema();
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mosaic_app') THEN
-    EXECUTE format('GRANT SELECT, INSERT ON %I.analyses TO mosaic_app', s);
-    EXECUTE format('REVOKE UPDATE, DELETE ON %I.analyses FROM mosaic_app', s);
-    EXECUTE format('REVOKE UPDATE, DELETE ON %I.approvals FROM mosaic_app', s);
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ads_monitor_app') THEN
+    EXECUTE format('GRANT SELECT, INSERT ON %I.analyses TO ads_monitor_app', s);
+    EXECUTE format('REVOKE UPDATE, DELETE ON %I.analyses FROM ads_monitor_app', s);
+    EXECUTE format('REVOKE UPDATE, DELETE ON %I.approvals FROM ads_monitor_app', s);
     -- the runtime role must not be able to grant itself (or anyone) the reviewer role
-    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %I.memberships FROM mosaic_app', s);
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %I.memberships FROM ads_monitor_app', s);
   END IF;
 END $$;
 """
@@ -192,10 +192,10 @@ def downgrade() -> None:
     op.execute(
         """
         DROP TRIGGER IF EXISTS approvals_guard ON approvals;
-        DROP FUNCTION IF EXISTS mosaic_approval_guard();
+        DROP FUNCTION IF EXISTS ads_monitor_approval_guard();
         DROP INDEX IF EXISTS approvals_one_per_proposal;
         DROP TRIGGER IF EXISTS proposals_state_machine ON proposals;
-        DROP FUNCTION IF EXISTS mosaic_proposal_transition();
+        DROP FUNCTION IF EXISTS adsmon_proposal_transition();
         DROP INDEX IF EXISTS proposals_one_per_analysis;
         ALTER TABLE proposals DROP CONSTRAINT IF EXISTS proposals_submitted_consistent,
             DROP CONSTRAINT IF EXISTS proposals_submitter_fk,

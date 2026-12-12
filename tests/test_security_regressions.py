@@ -1,4 +1,7 @@
-"""Regression tests for security and data-integrity issues found in code review: header spoofing, RLS bypass, concurrent first calls, stale runs, rounding and overflow."""
+"""Regression tests for security and data-integrity issues found in code review.
+
+Covers header spoofing, RLS bypass, concurrent first calls, stale runs, rounding and overflow.
+"""
 from datetime import date
 from decimal import Decimal
 
@@ -7,15 +10,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
-from mosaic_cp import repository
-from mosaic_cp.api.main import create_app
-from mosaic_cp.audit import verify_chain
-from mosaic_cp.config import Settings
-from mosaic_cp.db import assert_rls_effective, tenant_tx
-from mosaic_cp.errors import TenantScopeError
-from mosaic_cp.sync import run_sync
+from ads_monitor import repository
+from ads_monitor.api.main import create_app
+from ads_monitor.audit import verify_chain
+from ads_monitor.config import Settings
+from ads_monitor.db import assert_rls_effective, tenant_tx
+from ads_monitor.errors import TenantScopeError
+from ads_monitor.sync import run_sync
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 D1, D7 = date(2026, 11, 1), date(2026, 11, 7)
 
 

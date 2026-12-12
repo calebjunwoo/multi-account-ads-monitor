@@ -6,14 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from mosaic_cp.api.main import create_app
-from mosaic_cp.connectors.base import AccountInfo, CampaignDailyRow, CampaignInfo
-from mosaic_cp.connectors.mock_google_ads import MockGoogleAdsConnector
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.detection.service import run_detection
-from mosaic_cp.sync import run_sync
+from ads_monitor.api.main import create_app
+from ads_monitor.connectors.base import AccountInfo, CampaignDailyRow, CampaignInfo
+from ads_monitor.connectors.mock_google_ads import MockGoogleAdsConnector
+from ads_monitor.db import tenant_tx
+from ads_monitor.detection.service import run_detection
+from ads_monitor.sync import run_sync
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 AS_OF = date(2026, 11, 21)
 NOW = datetime(2026, 11, 21, 3, 0, tzinfo=UTC)  # 12:00 in Seoul
 FIRST, LAST = date(2026, 10, 1), date(2026, 11, 20)

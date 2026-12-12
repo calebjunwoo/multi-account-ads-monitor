@@ -5,15 +5,15 @@ from decimal import Decimal
 from alembic import command
 from sqlalchemy import create_engine, text
 
+from ads_monitor.db import tenant_tx
+from ads_monitor.detection.rules import Context, DayPoint, Series, budget_depletion_risk, cpa_increase
+from ads_monitor.errors import AuthExpiredError, RateLimitedError
+from ads_monitor.freshness import freshness
+from ads_monitor.scheduler import plan_jobs, run_due_jobs
+from ads_monitor.sync import run_sync
 from conftest import DB_URL, alembic_cfg, drop_schema
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.detection.rules import Context, DayPoint, Series, budget_depletion_risk, cpa_increase
-from mosaic_cp.errors import AuthExpiredError, RateLimitedError
-from mosaic_cp.freshness import freshness
-from mosaic_cp.scheduler import plan_jobs, run_due_jobs
-from mosaic_cp.sync import run_sync
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 NOW = datetime(2026, 11, 8, 0, 0, tzinfo=UTC)
 AS_OF = date(2026, 11, 21)
 M = 1_000_000

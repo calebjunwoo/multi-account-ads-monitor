@@ -1,7 +1,7 @@
 """MCP-002 smoke test against YOUR real account (read-only). Run only after
 docs/connect-real-account.md is done.
 
-    MOSAIC_ADS_CONNECTOR=live MOSAIC_GOOGLE_ADS_API_VERSION=v26 \\
+    ADS_MONITOR_ADS_CONNECTOR=live ADS_MONITOR_GOOGLE_ADS_API_VERSION=v26 \\
       .venv/bin/python scripts/smoke_test_live.py --customer-id 123-456-7890 [--login-customer-id 111-222-3333]
 
 Makes exactly two read calls and prints campaign IDs only. Exit code 0 = passed.
@@ -9,10 +9,10 @@ Makes exactly two read calls and prints campaign IDs only. Exit code 0 = passed.
 import argparse
 import sys
 
-from mosaic_cp.config import get_settings
-from mosaic_cp.connectors.factory import build_connector
-from mosaic_cp.errors import MosaicError
-from mosaic_cp.smoke import run_smoke
+from ads_monitor.config import get_settings
+from ads_monitor.connectors.factory import build_connector
+from ads_monitor.errors import AdsMonitorError
+from ads_monitor.smoke import run_smoke
 
 
 def main() -> int:
@@ -22,14 +22,14 @@ def main() -> int:
     args = ap.parse_args()
     s = get_settings()
     if s.ads_connector != "live":
-        print("set MOSAIC_ADS_CONNECTOR=live to run the real-account smoke test", file=sys.stderr)
+        print("set ADS_MONITOR_ADS_CONNECTOR=live to run the real-account smoke test", file=sys.stderr)
         return 2
     connector = build_connector(s)
     transport = connector._transport  # type: ignore[attr-defined]
     try:
         rep = run_smoke(connector, transport, customer_id=args.customer_id,  # type: ignore[arg-type]
                         login_customer_id=args.login_customer_id)
-    except MosaicError as exc:
+    except AdsMonitorError as exc:
         print(f"FAILED [{exc.code}]: {exc}", file=sys.stderr)
         print("see the failure table in docs/connect-real-account.md", file=sys.stderr)
         return 1

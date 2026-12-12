@@ -1,85 +1,85 @@
-# Google Ads 읽기 전용 연결 설계
+# Google Ads read-only connection design
 
-> **2026-11-23 갱신:** 실제 연결 절차는 [connect-real-account.md](connect-real-account.md)를 따른다.
-> 공식 문서 확인 결과 **developer token은 2026-09-09에 폐지**됐고 접근 수준은 Google Cloud 프로젝트에 붙는다.
-> 아래 표의 developer token 항목은 더 이상 필요 없다. 코드는 developer token을 보내지 않는다.
+> **Updated 2026-11-23:** follow [connect-real-account.md](connect-real-account.md) for the actual connection steps.
+> The official docs show that **developer tokens were retired on 2026-09-09** and access levels now attach to the Google Cloud project.
+> The developer token rows in the table below are no longer needed. The code does not send a developer token.
 
-> 상태: **설계만**. 실제 OAuth 동의, 토큰 발급, API 호출은 하지 않았다.
-> 아래 "확인 필요" 항목은 2026-11 기준 Google 공식 문서·콘솔에서 사용자가 직접 확인해야 한다(기획서 §3 주의사항).
-> API 버전은 코드에 박지 않는다 — 구현 시 공식 릴리스 노트에서 골라 `GOOGLE_ADS_API_VERSION`에 pin.
+> Status: **design only**. No real OAuth consent, token issuance or API call was made here.
+> The "to confirm" items below must be checked by the account owner in Google's official docs and console (as of 2026-11).
+> The API version is not hard-coded: pick it from the official release notes and pin it in `GOOGLE_ADS_API_VERSION`.
 
-## 1. 필요한 자격 요소와 보관 위치
+## 1. Credentials and where they live
 
-| 요소 | 무엇인가 | 보관 | 코드/DB에 남는 것 |
+| Item | What it is | Stored in | What the code and DB keep |
 |---|---|---|---|
-| Developer token | Google Ads API 사용 승인 토큰(관리자 계정 단위) | secret manager (로컬은 macOS Keychain 또는 `.env`, git 제외) | `connections.secret_ref` 같은 **참조 문자열**만 |
-| OAuth client (id/secret) | Google Cloud 프로젝트의 OAuth 클라이언트 | secret manager | 참조만 |
-| Refresh token | 사용자가 동의한 뒤 받은 장기 토큰 | secret manager | 참조만 (DB CHECK가 원문 저장을 막음) |
-| Access token | refresh token으로 매 요청 전에 얻는 단기 토큰 | 메모리, 요청 단위 | 없음. `access_token_provider()`로 매번 호출 |
-| login-customer-id | **우리가 "누구로서" 접근하는지** — 매니저(MCC) 계정 ID | `ad_accounts.manager_customer_id`, `connections.login_customer_id` | 평문 OK(비밀 아님) |
-| customer_id | **"누구의" 데이터를 읽는지** — 대상 클라이언트 계정 ID | `ad_accounts.provider_customer_id` | 평문 OK |
+| Developer token | Approval token for using the Google Ads API (per manager account) | Secret manager (locally macOS Keychain or `.env`, excluded from git) | A **reference string** only, such as `connections.secret_ref` |
+| OAuth client (id/secret) | The OAuth client of the Google Cloud project | Secret manager | Reference only |
+| Refresh token | Long-lived token received after the user consents | Secret manager | Reference only (a DB CHECK blocks storing the raw value) |
+| Access token | Short-lived token fetched with the refresh token before each request | Memory, per request | Nothing. `access_token_provider()` is called every time |
+| login-customer-id | **Who we access as**: the manager (MCC) account ID | `ad_accounts.manager_customer_id`, `connections.login_customer_id` | Plain text is fine (not secret) |
+| customer_id | **Whose data we read**: the target client account ID | `ad_accounts.provider_customer_id` | Plain text is fine |
 
-로그: `HttpRequest.redacted_headers()`만 로깅 가능(`Authorization`, `developer-token`은 `***`). 테스트로 고정.
+Logging: only `HttpRequest.redacted_headers()` may be logged (`Authorization` and `developer-token` become `***`). Locked in by tests.
 
 ## 2. `login-customer-id` vs `customer_id`
 
 ```text
-            사용자(OAuth 동의한 Google 계정)
-                     │ 접근 권한
+            User (the Google account that gave OAuth consent)
+                     │ access
                      ▼
-    매니저 계정 MCC 111-222-3333   ← login-customer-id 헤더 (대시 없이 1112223333)
-                     │ 관리
+    Manager account MCC 111-222-3333   ← login-customer-id header (no dashes: 1112223333)
+                     │ manages
                      ▼
-    클라이언트 계정 123-456-7890   ← URL 경로 /customers/1234567890/...
+    Client account 123-456-7890        ← URL path /customers/1234567890/...
 ```
 
-- **매니저를 거쳐 접근**: URL의 `customers/{customer_id}`는 대상 클라이언트, 헤더 `login-customer-id`는 매니저.
-- **사용자가 클라이언트 계정에 직접 권한이 있음**: `login-customer-id` 헤더를 보내지 않는다(`manager_customer_id = NULL`).
-- 둘 다 10자리 숫자로 정규화해 저장·전송(`normalize_customer_id`). 같은 값이면 DB CHECK가 거부.
-- `customers:listAccessibleCustomers`는 OAuth 사용자가 **직접** 접근 가능한 계정만 돌려준다 — 매니저 하위 전체 목록이 아니다.
-  매니저 하위 계층은 매니저 계정에 `customer_client` 리소스 조회로 확인한다(W1 smoke test 2단계).
-- 잘못된 매니저 조합은 mock에서도 오류로 재현하며(`test_wrong_manager_context_fails_cleanly`), `sync_runs.error_code`에 남는다.
+- **Access through a manager**: `customers/{customer_id}` in the URL is the target client; the `login-customer-id` header is the manager.
+- **The user has direct access to the client account**: do not send the `login-customer-id` header (`manager_customer_id = NULL`).
+- Both are normalized to 10 digits before storing and sending (`normalize_customer_id`). A DB CHECK rejects them being equal.
+- `customers:listAccessibleCustomers` only returns accounts the OAuth user can access **directly**, not everything under a manager.
+  The hierarchy under a manager is checked by querying the `customer_client` resource on the manager account (W1 smoke test step 2).
+- A wrong manager pairing is reproduced as an error even in the mock (`test_wrong_manager_context_fails_cleanly`) and recorded in `sync_runs.error_code`.
 
-## 3. "읽기 전용"을 어떻게 보장하나
+## 3. How "read-only" is guaranteed
 
-Google Ads OAuth 스코프는 사실상 하나(`https://www.googleapis.com/auth/adwords`)이고 **읽기 전용 스코프가 따로 없다**(확인 필요).
-즉 토큰 자체는 쓰기도 가능하다고 가정하고, 아래처럼 바깥에서 막는다.
+Google Ads effectively has one OAuth scope (`https://www.googleapis.com/auth/adwords`) and **no separate read-only scope** (to confirm).
+So we assume the token itself can write, and block writes from the outside:
 
-1. **Google 쪽**: 연결에 쓰는 Google 사용자에게 대상 계정의 **읽기 전용(Read only) 접근 수준**만 부여(Google Ads UI의 "액세스 및 보안"). 가장 강한 방어선. — 사용자가 직접 설정
-2. **커넥터**: 경로 allowlist (`listAccessibleCustomers`, `googleAds:search`, `googleAds:searchStream`만). `:mutate` 등은 요청 객체를 만들기 전에 `WriteDisabledError`.
-3. **앱 설정**: `MOSAIC_WRITE_ENABLED=true`면 기동 실패.
-4. **DB**: `execution_requests` 트리거로 실행 요청 자체를 못 만듦.
-5. **테스트**: `tests/test_write_disabled.py` (릴리스 차단 테스트).
+1. **Google side**: give the connecting Google user only **Read only** access to the target account (Google Ads UI, "Access and security"). The strongest defence; set by the account owner.
+2. **Connector**: a path allowlist (`listAccessibleCustomers`, `googleAds:search`, `googleAds:searchStream` only). `:mutate` and similar raise `WriteDisabledError` before a request object is built.
+3. **App settings**: startup fails if `ADS_MONITOR_WRITE_ENABLED=true`.
+4. **Database**: a trigger on `execution_requests` stops execution requests from being created at all.
+5. **Tests**: `tests/test_write_disabled.py` (a release-blocking test).
 
-## 4. 계정 1개 읽기 전용 조회 경로 (W1 smoke test 설계)
+## 4. Read-only path for one account (W1 smoke test design)
 
-사용자 승인 후에만 진행. 모든 단계는 읽기 호출이며 결과는 로컬에만 저장.
+Runs only after the owner approves. Every step is a read call, and results stay local.
 
-| 단계 | 호출 | 통과 조건 |
+| Step | Call | Pass condition |
 |---|---|---|
-| 0 | (사람) Google Cloud 프로젝트, OAuth 클라이언트, developer token 상태, 읽기 전용 사용자 권한 확인 | 체크리스트 완료 |
-| 1 | `GET /{ver}/customers:listAccessibleCustomers` (login-customer-id 없음) | 대상 계정 또는 매니저가 목록에 있음 |
-| 2 | (매니저 경유 시) 매니저에 `SELECT customer_client.id, customer_client.level, customer_client.manager FROM customer_client` | 대상 계정이 하위에 있음 |
-| 3 | 대상 계정에 `ACCOUNT_GAQL` (customer.currency_code, time_zone) | 통화·타임존을 `ad_accounts`에 기록 |
-| 4 | `CAMPAIGNS_GAQL` | **캠페인 ID 조회 성공 = W1 통과 조건** |
-| 5 | `campaign_daily_gaql(어제-6, 어제)` → `run_sync` | 중복 0건, `sync_runs.succeeded` |
-| 6 | 감사 로그·Google Ads 변경 이력에서 우리 쪽 변경 0건 확인 | 쓰기 0건 |
+| 0 | (Human) check the Google Cloud project, OAuth client, developer token status and read-only user access | Checklist done |
+| 1 | `GET /{ver}/customers:listAccessibleCustomers` (no login-customer-id) | The target account or its manager is listed |
+| 2 | (Through a manager) on the manager: `SELECT customer_client.id, customer_client.level, customer_client.manager FROM customer_client` | The target account is underneath |
+| 3 | `ACCOUNT_GAQL` on the target (customer.currency_code, time_zone) | Currency and time zone recorded in `ad_accounts` |
+| 4 | `CAMPAIGNS_GAQL` | **Campaign IDs returned = W1 pass condition** |
+| 5 | `campaign_daily_gaql(yesterday-6, yesterday)` → `run_sync` | Zero duplicates, `sync_runs.succeeded` |
+| 6 | Check the audit log and Google Ads change history for changes made by us | Zero writes |
 
-구현 방법: `GoogleAdsReadOnlyConnector(transport=...)`에 httpx 기반 transport 한 개를 주입(아직 없음).
-transport는 `assert_read_only_path`를 다시 거치며, 429/5xx/401을 `RateLimitedError`/`TransientUpstreamError`/`AuthExpiredError`로 매핑한다.
-REST의 int64 값은 문자열로 온다 → 파서가 `int()` 변환(테스트 있음).
+Implementation: inject one httpx-based transport into `GoogleAdsReadOnlyConnector(transport=...)`.
+The transport re-checks `assert_read_only_path` and maps 429/5xx/401 to `RateLimitedError`/`TransientUpstreamError`/`AuthExpiredError`.
+REST returns int64 values as strings, so the parser converts them with `int()` (tested).
 
-## 5. 확인 필요(사용자/콘솔)
+## 5. To confirm (owner / console)
 
-- [ ] developer token의 현재 접근 수준과 2026년 변경된 API 접근 정책(Cloud 프로젝트 연결 방식) — https://developers.google.com/google-ads/api/docs/api-policy/developer-token
-- [ ] OAuth 사용자 흐름 vs 서비스 계정 중 어떤 경로를 쓸지, 동의 화면 게시 상태(테스트/프로덕션)
-- [ ] 쓸 API 버전(지원 종료일 포함) — 공식 릴리스 노트에서 pin
-- [ ] 대상 계정 1개와(필요 시) 매니저 계정 ID, 그 Google 사용자의 접근 수준이 **읽기 전용**인지
-- [ ] 대상 계정 통화·타임존(나중에 API 값과 대조)
-- [ ] 비밀값 보관 위치(로컬 Keychain / 클라우드 secret manager)
+- [ ] The developer token's current access level and the 2026 API access policy change (access tied to the Cloud project): https://developers.google.com/google-ads/api/docs/api-policy/developer-token
+- [ ] OAuth user flow or service account, and the consent screen publishing status (testing or production)
+- [ ] The API version to use (including its sunset date), pinned from the official release notes
+- [ ] One target account and, if needed, the manager account ID, and whether that Google user's access is **Read only**
+- [ ] The target account's currency and time zone (to compare with the API values later)
+- [ ] Where secrets are stored (local Keychain or a cloud secret manager)
 
-## 6. 날짜·통화·전환 차이 메모 (DoD "차이 설명 문서"의 초안)
-- `segments.date`는 계정 타임존 날짜 → 그대로 `date_local`. UTC 기준 리포트와 하루 어긋날 수 있다.
-- `metrics.cost_micros`는 계정 통화 micros. 계정 통화는 생성 후 바뀌지 않는다는 가정이지만, 바뀌면 검증 실패로 동기화가 멈추게 함.
-- `metrics.conversions`는 소수 가능(데이터 기반 귀속). 귀속 모델·전환 지연 때문에 과거 날짜가 바뀐다 → lookback 재수집 + `revision`.
-- 0 전환 CPA는 `null`. UI·AI 설명에서 "0원"으로 표기 금지.
+## 6. Notes on date, currency and conversion differences
+- `segments.date` is a date in the account time zone and is stored as `date_local`. It can be a day off from a UTC report.
+- `metrics.cost_micros` is in the account currency. We assume the account currency never changes after creation; if it does, validation fails and syncing stops.
+- `metrics.conversions` can be fractional (data-driven attribution). Attribution and conversion lag change past dates, so we re-sync a lookback window and keep a `revision`.
+- CPA with zero conversions is `null`. The UI and AI explanations must never show it as zero.

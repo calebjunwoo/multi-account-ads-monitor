@@ -11,7 +11,7 @@ Create Date: 2026-11-21
 * campaigns.daily_budget_micros: current budget snapshot for the budget-depletion rule.
 * anomalies uniqueness treats NULL campaign_id (account-level) as equal.
 * detection_runs: every evaluation (fire / no_fire / hold) is kept for audit.
-* mosaic_due_tenants(): SECURITY DEFINER, returns only tenant ids that have active
+* adsmon_due_tenants(): SECURITY DEFINER, returns only tenant ids that have active
   accounts, so the scheduler can iterate tenants without bypassing RLS on data.
 """
 from alembic import op
@@ -103,15 +103,15 @@ DO $$
 DECLARE s text := current_schema();
 BEGIN
   EXECUTE format($f$
-    CREATE FUNCTION %1$I.mosaic_due_tenants() RETURNS SETOF uuid
+    CREATE FUNCTION %1$I.adsmon_due_tenants() RETURNS SETOF uuid
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = %1$I, pg_temp AS
     'SELECT DISTINCT t.id FROM tenants t JOIN ad_accounts a ON a.tenant_id = t.id
       WHERE t.status = ''active'' AND a.status = ''active'''
   $f$, s);
-  EXECUTE format('REVOKE ALL ON FUNCTION %I.mosaic_due_tenants() FROM PUBLIC', s);
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mosaic_app') THEN
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.mosaic_due_tenants() TO mosaic_app', s);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I.sync_jobs, %I.detection_runs TO mosaic_app', s, s);
+  EXECUTE format('REVOKE ALL ON FUNCTION %I.adsmon_due_tenants() FROM PUBLIC', s);
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ads_monitor_app') THEN
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %I.adsmon_due_tenants() TO ads_monitor_app', s);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I.sync_jobs, %I.detection_runs TO ads_monitor_app', s, s);
   END IF;
 END $$;
 """
@@ -127,7 +127,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute(
         """
-        DROP FUNCTION IF EXISTS mosaic_due_tenants();
+        DROP FUNCTION IF EXISTS adsmon_due_tenants();
         DROP TABLE IF EXISTS detection_runs, sync_jobs;
         ALTER TABLE anomalies DROP CONSTRAINT anomalies_dedupe;
         ALTER TABLE anomalies ADD CONSTRAINT anomalies_tenant_id_account_id_rule_id_campaign_id_window_f_key

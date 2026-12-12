@@ -5,12 +5,12 @@ import re
 from alembic import context
 from sqlalchemy import create_engine, text
 
-from mosaic_cp.config import get_settings
+from ads_monitor.config import get_settings
 
 config = context.config
 settings = get_settings()
 
-# Allow `alembic -x schema=foo` (tests) to override MOSAIC_DB_SCHEMA.
+# Allow `alembic -x schema=foo` (tests) to override ADS_MONITOR_DB_SCHEMA.
 schema = context.get_x_argument(as_dictionary=True).get("schema", settings.db_schema)
 url = context.get_x_argument(as_dictionary=True).get("url", settings.database_url)
 if not re.fullmatch(r"[a-z_][a-z0-9_]*", schema):

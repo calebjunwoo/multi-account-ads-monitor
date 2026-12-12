@@ -1,5 +1,5 @@
 [project]
-name = "mosaic-control-plane"
+name = "multi-account-ads-monitor"
 version = "0.1.0"
 description = "Read-only-first AI marketing operations control plane (Google Ads)"
 requires-python = ">=3.12"

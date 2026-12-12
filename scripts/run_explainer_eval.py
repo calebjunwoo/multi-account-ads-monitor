@@ -6,7 +6,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from mosaic_cp.explainer.evalset import render_markdown, run_eval
+from ads_monitor.explainer.evalset import render_markdown, run_eval
 
 
 def main() -> int:

@@ -11,12 +11,12 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from mosaic_cp.config import get_settings
-from mosaic_cp.connectors.base import RequestContext
-from mosaic_cp.connectors.mock_google_ads import sample_connector
-from mosaic_cp.db import make_engine, tenant_tx
-from mosaic_cp.reconcile import build_report, render_markdown
-from mosaic_cp.sync import run_sync
+from ads_monitor.config import get_settings
+from ads_monitor.connectors.base import RequestContext
+from ads_monitor.connectors.mock_google_ads import sample_connector
+from ads_monitor.db import make_engine, tenant_tx
+from ads_monitor.reconcile import build_report, render_markdown
+from ads_monitor.sync import run_sync
 
 DEMO_TENANT = "00000000-0000-4000-8000-000000000001"
 D1, D7 = date(2026, 11, 1), date(2026, 11, 7)

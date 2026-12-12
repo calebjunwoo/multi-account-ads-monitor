@@ -6,10 +6,10 @@ Call it from cron/launchd every ~5 minutes. Safe to run concurrently.
 """
 import json
 
-from mosaic_cp.config import get_settings
-from mosaic_cp.connectors.mock_google_ads import sample_connector
-from mosaic_cp.db import make_engine
-from mosaic_cp.scheduler import run_scheduler_once
+from ads_monitor.config import get_settings
+from ads_monitor.connectors.mock_google_ads import sample_connector
+from ads_monitor.db import make_engine
+from ads_monitor.scheduler import run_scheduler_once
 
 
 def main() -> None:

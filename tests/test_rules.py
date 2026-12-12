@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pytest
 
-from mosaic_cp.detection.rules import (
+from ads_monitor.detection.rules import (
     Context,
     DayPoint,
     Series,

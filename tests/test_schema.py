@@ -50,7 +50,7 @@ def test_account_constraints(engine, tenant_a, cid, cur, tz):
 
 @pytest.mark.parametrize("ref,ok", [
     ("gcp-sm://projects/p/secrets/google-ads-refresh", True),
-    ("env://MOSAIC_GOOGLE_ADS_REFRESH_TOKEN", True),
+    ("env://ADS_MONITOR_GOOGLE_ADS_REFRESH_TOKEN", True),
     ("1//0gAbCdEf-raw-refresh-token", False),   # raw token body
     ("ya29.a0AfH6SMB-access-token", False),
 ])
@@ -68,10 +68,10 @@ def test_connections_store_only_secret_references(engine, tenant_a, ref, ok):
 def test_kpi_view_cpa_is_null_for_zero_conversions(engine, connector, tenant_a):
     from datetime import date
 
-    from mosaic_cp.sync import run_sync
+    from ads_monitor.sync import run_sync
     run_sync(engine, connector, tenant_id=tenant_a["id"], account_id=tenant_a["accounts"]["kr"],
              date_from=date(2026, 11, 1), date_to=date(2026, 11, 7), idempotency_key="k",
-             app_role="mosaic_app")
+             app_role="ads_monitor_app")
     with engine.connect() as c:
         rows = c.execute(text("""SELECT conversions, cpa_micros FROM campaign_daily_kpis""")).all()
     zero = [r for r in rows if r.conversions == 0]
@@ -80,9 +80,9 @@ def test_kpi_view_cpa_is_null_for_zero_conversions(engine, connector, tenant_a):
 
 
 def test_audit_events_are_append_only(engine, tenant_a):
-    from mosaic_cp.audit import append_event
-    from mosaic_cp.db import tenant_tx
-    with tenant_tx(engine, tenant_a["id"], "mosaic_app") as c:
+    from ads_monitor.audit import append_event
+    from ads_monitor.db import tenant_tx
+    with tenant_tx(engine, tenant_a["id"], "ads_monitor_app") as c:
         append_event(c, tenant_id=tenant_a["id"], actor_type="user", actor_id="u",
                      event_type="test", resource_type="x")
     for stmt in ("UPDATE audit_events SET actor_id = 'evil'", "DELETE FROM audit_events"):
@@ -90,14 +90,14 @@ def test_audit_events_are_append_only(engine, tenant_a):
             with engine.begin() as c:  # owner: blocked by trigger
                 c.execute(text(stmt))
     with pytest.raises(DBAPIError, match="permission denied"):
-        with tenant_tx(engine, tenant_a["id"], "mosaic_app") as c:  # app role: no grant
+        with tenant_tx(engine, tenant_a["id"], "ads_monitor_app") as c:  # app role: no grant
             c.execute(text("UPDATE audit_events SET actor_id = 'evil'"))
 
 
 def test_audit_chain_detects_tampering(engine, tenant_a):
-    from mosaic_cp.audit import append_event, verify_chain
-    from mosaic_cp.db import tenant_tx
-    with tenant_tx(engine, tenant_a["id"], "mosaic_app") as c:
+    from ads_monitor.audit import append_event, verify_chain
+    from ads_monitor.db import tenant_tx
+    with tenant_tx(engine, tenant_a["id"], "ads_monitor_app") as c:
         for i in range(3):
             append_event(c, tenant_id=tenant_a["id"], actor_type="system", actor_id="t",
                          event_type=f"e{i}", resource_type="x", payload={"i": i})
@@ -106,7 +106,7 @@ def test_audit_chain_detects_tampering(engine, tenant_a):
         c.execute(text("ALTER TABLE audit_events DISABLE TRIGGER audit_events_append_only"))
         c.execute(text("UPDATE audit_events SET payload = '{\"i\": 99}' WHERE event_type = 'e1'"))
         c.execute(text("ALTER TABLE audit_events ENABLE TRIGGER audit_events_append_only"))
-    with tenant_tx(engine, tenant_a["id"], "mosaic_app") as c:
+    with tenant_tx(engine, tenant_a["id"], "ads_monitor_app") as c:
         assert not verify_chain(c, tenant_a["id"])
 
 

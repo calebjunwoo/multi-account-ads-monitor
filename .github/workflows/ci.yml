@@ -18,14 +18,14 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres   # throwaway CI container, not a real secret
-          POSTGRES_DB: mosaic_control_plane
+          POSTGRES_DB: ads_monitor
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      MOSAIC_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/mosaic_control_plane
-      MOSAIC_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/mosaic_control_plane
+      ADS_MONITOR_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ads_monitor
+      ADS_MONITOR_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ads_monitor
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +43,7 @@ jobs:
       - name: Mypy
         run: mypy
       - name: Bootstrap app role (NOLOGIN, NOBYPASSRLS)
-        run: psql -h localhost -U postgres -d mosaic_control_plane -v ON_ERROR_STOP=1 -f scripts/bootstrap_local_roles.sql
+        run: psql -h localhost -U postgres -d ads_monitor -v ON_ERROR_STOP=1 -f scripts/bootstrap_local_roles.sql
       - name: Migrations (upgrade, downgrade, upgrade)
         run: |
           alembic upgrade head

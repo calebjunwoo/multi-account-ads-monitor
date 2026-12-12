@@ -4,12 +4,12 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from mosaic_cp.connectors.base import CampaignDailyRow
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.errors import AuthExpiredError, DataValidationError, RateLimitedError
-from mosaic_cp.sync import run_sync
+from ads_monitor.connectors.base import CampaignDailyRow
+from ads_monitor.db import tenant_tx
+from ads_monitor.errors import AuthExpiredError, DataValidationError, RateLimitedError
+from ads_monitor.sync import run_sync
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 D1, D7 = date(2026, 11, 1), date(2026, 11, 7)
 
 
@@ -132,7 +132,7 @@ def test_wrong_manager_context_fails_cleanly(engine, connector, tenant_a):
 
 
 def test_sync_success_and_failure_are_audited(engine, connector, tenant_a):
-    from mosaic_cp.audit import verify_chain
+    from ads_monitor.audit import verify_chain
     connector.fail_next(RateLimitedError("429"))
     sync(engine, connector, tenant_a, "run-1")
     sync(engine, connector, tenant_a, "run-1")

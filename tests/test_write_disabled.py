@@ -7,11 +7,11 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from mosaic_cp.config import Settings
-from mosaic_cp.connectors.base import ReadOnlyAdsConnector
-from mosaic_cp.connectors.google_ads import GoogleAdsReadOnlyConnector, assert_read_only_path
-from mosaic_cp.errors import WriteDisabledError
-from mosaic_cp.sync import run_sync
+from ads_monitor.config import Settings
+from ads_monitor.connectors.base import ReadOnlyAdsConnector
+from ads_monitor.connectors.google_ads import GoogleAdsReadOnlyConnector, assert_read_only_path
+from ads_monitor.errors import WriteDisabledError
+from ads_monitor.sync import run_sync
 
 READ_OPS = {"list_accessible_customers", "get_account", "list_campaigns", "fetch_campaign_daily_metrics"}
 
@@ -57,7 +57,7 @@ def test_write_paths_are_not_in_allowlist(path):
 def test_sync_issues_only_read_calls(engine, connector, tenant_a):
     run_sync(engine, connector, tenant_id=tenant_a["id"], account_id=tenant_a["accounts"]["kr"],
              date_from=date(2026, 11, 1), date_to=date(2026, 11, 7), idempotency_key="k",
-             app_role="mosaic_app")
+             app_role="ads_monitor_app")
     assert {op for op, _ in connector.read_calls} <= READ_OPS
     assert connector.write_attempts == []
 

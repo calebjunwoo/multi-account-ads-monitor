@@ -6,9 +6,9 @@ import uuid
 
 from sqlalchemy import text
 
-from mosaic_cp import repository
-from mosaic_cp.config import get_settings
-from mosaic_cp.db import make_engine, provisioning_tx, tenant_tx
+from ads_monitor import repository
+from ads_monitor.config import get_settings
+from ads_monitor.db import make_engine, provisioning_tx, tenant_tx
 
 DEMO_TENANT = uuid.UUID("00000000-0000-4000-8000-000000000001")
 

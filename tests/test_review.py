@@ -8,15 +8,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from mosaic_cp import review
-from mosaic_cp.api.main import create_app
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.detection.service import run_detection
-from mosaic_cp.explainer.provider import FakeDeterministicModel
-from mosaic_cp.explainer.service import analyze_anomaly
+from ads_monitor import review
+from ads_monitor.api.main import create_app
+from ads_monitor.db import tenant_tx
+from ads_monitor.detection.service import run_detection
+from ads_monitor.explainer.provider import FakeDeterministicModel
+from ads_monitor.explainer.service import analyze_anomaly
 from test_detection import NOW, hist  # noqa: F401  (fixture)
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def test_full_flow_draft_submit_approve_is_audited(engine, tenant_a, draft):
         events = c.execute(text("""SELECT event_type, before_hash IS NOT NULL AND after_hash IS NOT NULL
                                    FROM audit_events WHERE resource_type IN ('proposal','anomaly')
                                    ORDER BY seq""")).all()
-        from mosaic_cp.audit import verify_chain
+        from ads_monitor.audit import verify_chain
         assert verify_chain(c, tenant_a["id"])
     assert [e[0] for e in events] == ["analysis.validated", "proposal.submitted", "proposal.approved"]
     assert all(e[1] for e in events[1:])
@@ -291,7 +291,7 @@ def test_other_tenant_cannot_see_or_decide(engine, tenant_a, tenant_b, draft):
 
 
 def test_analyze_other_tenants_anomaly_is_not_found(engine, tenant_a, tenant_b, anomalies):
-    from mosaic_cp.errors import TenantScopeError
+    from ads_monitor.errors import TenantScopeError
     with pytest.raises(TenantScopeError):
         analyze_anomaly(engine, FakeDeterministicModel(), tenant_id=tenant_b["id"], anomaly_id=anomalies[0]["id"],
                         app_role=ROLE, user_id=tenant_b["users"]["operator"])

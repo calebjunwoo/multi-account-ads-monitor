@@ -3,8 +3,8 @@ from decimal import Decimal
 
 import pytest
 
-from mosaic_cp.money import cpa_micros, format_money, micros_to_decimal
-from mosaic_cp.timeutil import account_today, default_sync_window, validate_timezone
+from ads_monitor.money import cpa_micros, format_money, micros_to_decimal
+from ads_monitor.timeutil import account_today, default_sync_window, validate_timezone
 
 
 def test_cpa_is_null_not_zero_when_no_conversions():

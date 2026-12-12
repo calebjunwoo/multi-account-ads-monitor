@@ -9,15 +9,15 @@ import keyring
 import keyring.backend
 import pytest
 
-from mosaic_cp.config import Settings
-from mosaic_cp.connectors.base import RequestContext
-from mosaic_cp.connectors.factory import build_connector
-from mosaic_cp.connectors.google_ads import BASE_URL, GoogleAdsReadOnlyConnector, HttpRequest
-from mosaic_cp.connectors.live_transport import AccessLevelError, AuthorizationError, HttpxTransport
-from mosaic_cp.connectors.mock_google_ads import MockGoogleAdsConnector
-from mosaic_cp.connectors.oauth import SCOPE, TOKEN_URL, RefreshingAccessToken
-from mosaic_cp.errors import AuthExpiredError, RateLimitedError, TransientUpstreamError, WriteDisabledError
-from mosaic_cp.oauth_consent import (
+from ads_monitor.config import Settings
+from ads_monitor.connectors.base import RequestContext
+from ads_monitor.connectors.factory import build_connector
+from ads_monitor.connectors.google_ads import BASE_URL, GoogleAdsReadOnlyConnector, HttpRequest
+from ads_monitor.connectors.live_transport import AccessLevelError, AuthorizationError, HttpxTransport
+from ads_monitor.connectors.mock_google_ads import MockGoogleAdsConnector
+from ads_monitor.connectors.oauth import SCOPE, TOKEN_URL, RefreshingAccessToken
+from ads_monitor.errors import AuthExpiredError, RateLimitedError, TransientUpstreamError, WriteDisabledError
+from ads_monitor.oauth_consent import (
     ConsentError,
     build_auth_url,
     exchange_and_store,
@@ -25,8 +25,8 @@ from mosaic_cp.oauth_consent import (
     make_pkce,
     parse_callback,
 )
-from mosaic_cp.secrets import SecretNotFoundError, get_secret, parse_ref, set_secret
-from mosaic_cp.smoke import run_smoke
+from ads_monitor.secrets import SecretNotFoundError, get_secret, parse_ref, set_secret
+from ads_monitor.smoke import run_smoke
 
 REFRESH = "1//fake-refresh-token-value"
 ACCESS = "ya29.fake-access-token"
@@ -68,12 +68,12 @@ def _connector(transport, token="tok"):
 
 # ---------------------------------------------------------------- secrets
 def test_secret_refs_roundtrip_and_never_echo_values(memory_keyring, monkeypatch):
-    set_secret("keychain://mosaic-google-ads/refresh-token", REFRESH)
-    assert get_secret("keychain://mosaic-google-ads/refresh-token") == REFRESH
-    monkeypatch.setenv("MOSAIC_TEST_SECRET", "abc")
-    assert get_secret("env://MOSAIC_TEST_SECRET") == "abc"
+    set_secret("keychain://ads-monitor-google-ads/refresh-token", REFRESH)
+    assert get_secret("keychain://ads-monitor-google-ads/refresh-token") == REFRESH
+    monkeypatch.setenv("ADS_MONITOR_TEST_SECRET", "abc")
+    assert get_secret("env://ADS_MONITOR_TEST_SECRET") == "abc"
     with pytest.raises(SecretNotFoundError) as e:
-        get_secret("keychain://mosaic-google-ads/missing")
+        get_secret("keychain://ads-monitor-google-ads/missing")
     assert "missing" in str(e.value)
     for bad in ("1//raw-token", "keychain://only-service", "file:///tmp/x"):
         with pytest.raises(ValueError):
@@ -155,11 +155,11 @@ def test_developer_token_is_optional_and_only_sent_when_configured(memory_keyrin
         seen.append(dict(req.headers))
         return httpx.Response(200, json={"resourceNames": []})
 
-    set_secret("keychain://mosaic-google-ads/developer-token", "legacy-dev-token")
+    set_secret("keychain://ads-monitor-google-ads/developer-token", "legacy-dev-token")
     t = _ads_transport(handler)
     GoogleAdsReadOnlyConnector(api_version="v26", access_token_provider=lambda: "tok", transport=t,
                                developer_token_provider=lambda: get_secret(
-                                   "keychain://mosaic-google-ads/developer-token")).list_accessible_customers()
+                                   "keychain://ads-monitor-google-ads/developer-token")).list_accessible_customers()
     _connector(_ads_transport(handler)).list_accessible_customers()
     assert seen[0]["developer-token"] == "legacy-dev-token" and "developer-token" not in seen[1]
     assert Settings().google_ads_developer_token_ref == ""
@@ -239,9 +239,9 @@ def test_exchange_stores_refresh_token_only_in_keychain(memory_keyring, capsys):
         "token_type": "Bearer"})])
     scope = exchange_and_store(code="c", client_id="cid", client_secret="csec",
                                redirect_uri="http://127.0.0.1:5", pkce=pkce,
-                               refresh_token_ref="keychain://mosaic-google-ads/refresh-token", http=http)
+                               refresh_token_ref="keychain://ads-monitor-google-ads/refresh-token", http=http)
     assert scope == SCOPE
-    assert memory_keyring.store[("mosaic-google-ads", "refresh-token")] == REFRESH
+    assert memory_keyring.store[("ads-monitor-google-ads", "refresh-token")] == REFRESH
     assert calls[0]["code_verifier"] == [pkce.verifier] and calls[0]["grant_type"] == ["authorization_code"]
     out = capsys.readouterr()
     assert REFRESH not in out.out + out.err and ACCESS not in out.out + out.err

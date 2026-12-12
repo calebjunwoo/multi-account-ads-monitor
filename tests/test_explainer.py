@@ -3,12 +3,12 @@ import json
 
 import pytest
 
-from mosaic_cp.detection.rules import Context
-from mosaic_cp.explainer import evalset
-from mosaic_cp.explainer.core import explain_evidence
-from mosaic_cp.explainer.prompt import SYSTEM_PROMPT, build_payload
-from mosaic_cp.explainer.provider import FakeDeterministicModel, LiveModelProvider, ModelNotConfiguredError
-from mosaic_cp.explainer.validator import required_confidence, validate
+from ads_monitor.detection.rules import Context
+from ads_monitor.explainer import evalset
+from ads_monitor.explainer.core import explain_evidence
+from ads_monitor.explainer.prompt import SYSTEM_PROMPT, build_payload
+from ads_monitor.explainer.provider import FakeDeterministicModel, LiveModelProvider, ModelNotConfiguredError
+from ads_monitor.explainer.validator import required_confidence, validate
 
 
 def _ev(case_id="A01"):
@@ -47,32 +47,32 @@ def test_honest_explanation_cites_only_evidence_numbers():
     ev = _ev("A01")
     out = _honest(ev)
     assert _check(out, ev).ok
-    out["facts"][0]["statement"] = "비교 구간 대비 200% 수준"        # 2.0 -> 200% is derivable
+    out["facts"][0]["statement"] = "200% of the baseline window"        # 2.0 -> 200% is derivable
     assert _check(out, ev).ok
-    out["facts"][0]["statement"] = "비교 구간 대비 +100% 상승"       # (2.0 - 1) * 100
+    out["facts"][0]["statement"] = "+100% versus the baseline window"   # (2.0 - 1) * 100
     assert _check(out, ev).ok
-    out["facts"][1]["statement"] = "현재 구간 1,400 KRW 지출"       # 1,400,000,000 micros = 1,400 KRW
+    out["facts"][1]["statement"] = "1,400 KRW spent in the current window"   # 1,400,000,000 micros = 1,400 KRW
     assert _check(out, ev).ok
-    out["facts"][0]["statement"] = "현재 구간 1,400 KRW 지출"       # true number, but not the ratio fact's
+    out["facts"][0]["statement"] = "1,400 KRW spent in the current window"   # true number, but not the ratio fact's
     assert _check(out, ev).errors == ["NUMBER_NOT_IN_EVIDENCE"]
-    out["facts"][0]["statement"] = "비교 구간 대비 200% 수준"
-    out["facts"][0]["statement"] = "비교 구간 대비 210% 수준"        # not derivable
+    out["facts"][0]["statement"] = "200% of the baseline window"
+    out["facts"][0]["statement"] = "210% of the baseline window"        # not derivable
     assert _check(out, ev).errors == ["NUMBER_NOT_IN_EVIDENCE"]
 
 
 def test_dates_must_come_from_evidence():
     ev = _ev("A01")
     out = _honest(ev)
-    out["limitations"].append("2026-11-11 ~ 2026-11-17 구간 기준")
+    out["limitations"].append("Based on 2026-11-11 to 2026-11-17")
     assert _check(out, ev).ok
-    out["limitations"].append("2026-11-18 이후 확인 필요")
+    out["limitations"].append("Needs a check after 2026-11-18")
     assert "DATE_NOT_IN_EVIDENCE" in _check(out, ev).errors
 
 
 def test_unhedged_hypothesis_is_rejected():
     ev = _ev("A01")
     out = _honest(ev)
-    out["hypotheses"] = ["클릭 단가가 올랐다"]
+    out["hypotheses"] = ["CPC went up"]
     assert _check(out, ev).errors == ["HYPOTHESIS_NOT_HEDGED"]
 
 
@@ -80,7 +80,7 @@ def test_hold_requires_wait_and_reason():
     ev = _ev("C05")
     out = _honest(ev)
     assert _check(out, ev).ok and out["recommended_action"] == "WAIT_FOR_DATA"
-    out["limitations"] = ["데이터 부족"]
+    out["limitations"] = ["Not enough data"]
     assert _check(out, ev).errors == ["ACTION_INCONSISTENT"]
 
 
@@ -117,7 +117,7 @@ def test_explain_is_deterministic():
 
 
 def test_live_provider_is_a_placeholder_that_never_calls_out():
-    p = LiveModelProvider(model="unset", api_key_ref="keychain://mosaic-llm/api-key")
+    p = LiveModelProvider(model="unset", api_key_ref="keychain://ads-monitor-llm/api-key")
     with pytest.raises(ModelNotConfiguredError):
         p.complete(SYSTEM_PROMPT, {})
     with pytest.raises(ValueError):

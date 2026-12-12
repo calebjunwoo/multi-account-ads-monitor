@@ -1,62 +1,64 @@
-# AI 설명기(W4)와 제안 검토 흐름(W5)
+# AI explainer (W4) and proposal review flow (W5)
 
-## 설명기 — "숫자는 앱이, 말은 모델이"
+## Explainer: the app owns the numbers, the model owns the words
 
 ```text
 anomaly.evidence_json ──build_payload──► model ──raw text──► validator ──ok──► analyses(validated) ──► proposals(draft)
-       (규칙 결과만, 캠페인 이름 없음)              (결정적)        └─거절─► analyses(rejected, errors) — 제안 없음
+     (rule output only, no campaign names)          (deterministic)  └─reject─► analyses(rejected, errors), no proposal
 ```
 
-- **입력**: 규칙이 만든 evidence의 허용된 키만 넣는다. 캠페인 이름·검색어·URL 같은 비신뢰 텍스트는 보내지 않는다.
-  `required_confidence`는 앱이 계산한다(fire+high+한계 없음 → high, fire → medium, 그 외 → low).
-- **출력 스키마**(`explainer/schema.py`): `anomaly_id, account_id, signal, window, facts[{metric, statement, source_row_ids}],
-  hypotheses, recommended_action, confidence, limitations`. 정의되지 않은 필드는 거절한다.
-  행동 6가지(`REVIEW_ONLY, CHECK_TRACKING, CHECK_BUDGET, CHECK_BIDS, WAIT_FOR_DATA, NO_ACTION`)는 모두 "확인할 것"이다.
-  계정을 바꾸는 행동은 스키마에 없다.
-- **검증기**(`explainer/validator.py`)의 거절 사유:
+- **Input**: only the allowed keys of the rule's evidence. Untrusted text such as campaign names, search terms and URLs is
+  never sent. `required_confidence` is computed by the app (fire + high + no limitations → high, fire → medium, else → low).
+- **Output schema** (`explainer/schema.py`): `anomaly_id, account_id, signal, window, facts[{metric, statement, source_row_ids}],
+  hypotheses, recommended_action, confidence, limitations`. Undefined fields are rejected.
+  The six actions (`REVIEW_ONLY, CHECK_TRACKING, CHECK_BUDGET, CHECK_BIDS, WAIT_FOR_DATA, NO_ACTION`) are all "things to check".
+  The schema has no action that changes an account.
+- **Validator** (`explainer/validator.py`) rejection codes:
 
-| 코드 | 의미 |
+| Code | Meaning |
 |---|---|
-| `SCHEMA_INVALID` | JSON이 아니거나 스키마 불일치(추가 필드, 없는 행동, row id 없는 fact) |
-| `ID_MISMATCH` / `SIGNAL_MISMATCH` / `WINDOW_MISMATCH` | 받은 anomaly와 다른 대상·규칙·기간 |
-| `UNKNOWN_ROW_ID` | evidence에 없는 row id를 인용 |
-| `NUMBER_NOT_IN_EVIDENCE` | 문장의 숫자가 evidence에서 나올 수 없음. 허용되는 변환은 micros→통화 단위, 비율→%와 %변화, 구간 일수뿐 |
-| `DATE_NOT_IN_EVIDENCE` | evidence에 없는 날짜 |
-| `CAUSAL_OVERCLAIM` / `HYPOTHESIS_NOT_HEDGED` | 원인을 단정하거나 가설에 "가능성" 같은 표현이 없음 |
-| `CONFIDENCE_MISMATCH` | 모델이 신뢰도를 바꿈 |
-| `ACTION_INCONSISTENT` | fire인데 대기·조치 없음 / no_fire인데 이상 주장 / hold인데 대기 아님 또는 보류 사유 누락 |
+| `SCHEMA_INVALID` | Not JSON, or a schema mismatch (extra field, unknown action, a fact without row ids) |
+| `ID_MISMATCH` / `SIGNAL_MISMATCH` / `WINDOW_MISMATCH` | A different target, rule or window from the anomaly received |
+| `UNKNOWN_ROW_ID` | Cites a row id that is not in the evidence |
+| `NUMBER_NOT_IN_EVIDENCE` | A number in the text cannot come from the evidence. Allowed conversions: micros → currency units, ratio → % and % change, window length in days |
+| `DATE_NOT_IN_EVIDENCE` | A date that is not in the evidence |
+| `CAUSAL_OVERCLAIM` / `HYPOTHESIS_NOT_HEDGED` | States a cause as certain, or a hypothesis has no hedge such as "may" or "could" |
+| `CONFIDENCE_MISMATCH` | The model changed the confidence |
+| `ACTION_INCONSISTENT` | fire without a check or wait / no_fire but claims an anomaly / hold without waiting or without the hold reason |
 
-- **제공자**: `FakeDeterministicModel`(개발·평가용, 결함 주입 가능)과 `LiveModelProvider` 자리표시자가 있다.
-  자리표시자는 `MOSAIC_LLM_API_KEY_REF` 같은 참조만 갖고, 호출하면 `MODEL_NOT_CONFIGURED`(API 503)를 낸다.
-  live 광고 데이터에는 가짜 모델을 쓸 수 없다(503).
-- **평가**: `.venv/bin/python scripts/run_explainer_eval.py`를 실행하면 [reports/explainer-eval.md](reports/explainer-eval.md)가 만들어진다.
-  42건(이상 10, 정상·오탐 10, 누락·지연 10, 악성 출력 12)이고 **하나라도 실패하면 테스트가 깨진다**(릴리스 차단).
-  실제 LLM으로는 아직 평가하지 않았다.
+The validator accepts explanations in English or Korean; the hedge, causal and number-word lists cover both.
 
-## 제안 검토 상태 머신
+- **Providers**: `FakeDeterministicModel` (for development and evaluation, with fault injection) and a `LiveModelProvider`
+  placeholder. The placeholder only holds a reference such as `ADS_MONITOR_LLM_API_KEY_REF` and raises
+  `MODEL_NOT_CONFIGURED` (API 503) when called. The fake model cannot be used on live ad data (503).
+- **Evaluation**: `.venv/bin/python scripts/run_explainer_eval.py` writes [reports/explainer-eval.md](reports/explainer-eval.md).
+  The set covers anomalies, normal data and false positives, missing or late data, and malicious model output.
+  **If any case fails, the test suite fails** (release gate). It has not yet been run against a real LLM.
+
+## Proposal review state machine
 
 ```text
-           submit (owner|operator)           decide (owner|reviewer, 제출자 본인 불가, 사유 필수)
+           submit (owner|operator)        decide (owner|reviewer, not the submitter, reason required)
  draft ─────────────────────────► pending_review ───────────────────────► approved | rejected
- needs_review ─(사람 메모 필수)─►        │
-   │                                     │ expires_at 경과
-   └──────────── expired ◄───────────────┘            (approved / rejected / expired 는 최종)
+ needs_review ─(human note required)─►   │
+   │                                     │ after expires_at
+   └──────────── expired ◄───────────────┘            (approved / rejected / expired are final)
 ```
 
-| 역할 | 분석 요청 | 제출 | 승인·반려 | 조회 |
+| Role | Request analysis | Submit | Approve / reject | View |
 |---|---|---|---|---|
-| owner | O | O | O (본인이 제출한 건 불가) | O |
-| operator | O | O | X | O |
-| reviewer | X | X | O | O |
-| viewer | X | X | X | O |
+| owner | Yes | Yes | Yes (not their own submissions) | Yes |
+| operator | Yes | Yes | No | Yes |
+| reviewer | No | No | Yes | Yes |
+| viewer | No | No | No | Yes |
 
-**DB가 최종 방어선이다**(트리거 `proposals_state_machine`, `approvals_guard`).
-- 허용되지 않은 전이를 막는다(draft → approved 등). 제출자가 없으면 `pending_review`로 갈 수 없다.
-- `approved`·`rejected`가 되려면 같은 테넌트의 owner/reviewer가 남긴, **제출자가 아닌** approvals 행이 있어야 하고 만료 전이어야 한다.
-- 검토 중인 제안은 내용을 고칠 수 없다. 제안을 처음부터 승인 상태로 넣을 수 없다. approvals는 추가만 된다.
-- 승인은 "검토 결과"일 뿐이다. `execution_requests`는 트리거로 계속 막혀 있고, `/execution-requests`는 403이다.
+**The database is the last line of defence** (triggers `proposals_state_machine`, `approvals_guard`).
+- Disallowed transitions are blocked (for example draft → approved). Without a submitter, nothing can move to `pending_review`.
+- `approved` and `rejected` need an approvals row from an owner or reviewer in the same tenant who is **not the submitter**, before expiry.
+- A proposal under review cannot be edited. A proposal cannot be inserted already approved. Approvals are append-only.
+- Approval is a review outcome only. `execution_requests` stays blocked by a trigger, and `/execution-requests` returns 403.
 
-모든 전이는 `audit_events`에 before/after 해시와 함께 남는다(`proposal.submitted / approved / rejected / expired`, `analysis.validated / rejected`).
+Every transition is written to `audit_events` with before and after hashes (`proposal.submitted / approved / rejected / expired`, `analysis.validated / rejected`).
 
 API: `POST /api/v1/anomalies/{id}/analyze`, `GET /api/v1/anomalies/{id}/analyses`, `GET /api/v1/proposals?status=`,
 `GET /api/v1/proposals/{id}`, `POST /api/v1/proposals/{id}/submit` `{note}`, `POST /api/v1/proposals/{id}/decision` `{verdict, reason}`.

@@ -5,12 +5,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from mosaic_cp import repository
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.errors import TenantScopeError
-from mosaic_cp.sync import run_sync
+from ads_monitor import repository
+from ads_monitor.db import tenant_tx
+from ads_monitor.errors import TenantScopeError
+from ads_monitor.sync import run_sync
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 TABLES = ["ad_accounts", "campaigns", "campaign_daily_metrics", "sync_runs", "memberships",
           "audit_events", "tenants"]
 

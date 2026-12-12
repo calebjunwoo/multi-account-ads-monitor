@@ -3,10 +3,10 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.errors import AuthExpiredError, RateLimitedError, TransientUpstreamError
-from mosaic_cp.freshness import freshness
-from mosaic_cp.scheduler import (
+from ads_monitor.db import tenant_tx
+from ads_monitor.errors import AuthExpiredError, RateLimitedError, TransientUpstreamError
+from ads_monitor.freshness import freshness
+from ads_monitor.scheduler import (
     backoff,
     latest_due_slot,
     plan_jobs,
@@ -14,7 +14,7 @@ from mosaic_cp.scheduler import (
     run_scheduler_once,
 )
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 # 2026-11-08 00:00 UTC = 09:00 in Seoul (slot @06 due) = 16:00 on 11-07 in Los Angeles
 NOW = datetime(2026, 11, 8, 0, 0, tzinfo=UTC)
 
@@ -136,12 +136,12 @@ def test_freshness_flags_stale_data(engine, connector, tenant_a):
 
 
 def test_due_tenants_function_returns_ids_only_and_needs_grant(engine, tenant_a, tenant_b):
-    from mosaic_cp.scheduler import due_tenants
+    from ads_monitor.scheduler import due_tenants
     assert set(due_tenants(engine, ROLE)) == {tenant_a["id"], tenant_b["id"]}
     with engine.connect() as c:
         grantees = set(c.execute(text(
             """SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
                FROM pg_proc p, aclexplode(p.proacl) a
-               WHERE p.proname = 'mosaic_due_tenants' AND p.pronamespace = 'mcp_test'::regnamespace
+               WHERE p.proname = 'adsmon_due_tenants' AND p.pronamespace = 'mcp_test'::regnamespace
                  AND a.privilege_type = 'EXECUTE'""")).scalars())
-    assert "mosaic_app" in grantees and "PUBLIC" not in grantees
+    assert "ads_monitor_app" in grantees and "PUBLIC" not in grantees

@@ -1,12 +1,12 @@
 from datetime import date
 from decimal import Decimal
 
-from mosaic_cp.connectors.base import RequestContext
-from mosaic_cp.db import tenant_tx
-from mosaic_cp.reconcile import REAL_DATA_PENDING, build_report, render_markdown
-from mosaic_cp.sync import run_sync
+from ads_monitor.connectors.base import RequestContext
+from ads_monitor.db import tenant_tx
+from ads_monitor.reconcile import REAL_DATA_PENDING, build_report, render_markdown
+from ads_monitor.sync import run_sync
 
-ROLE = "mosaic_app"
+ROLE = "ads_monitor_app"
 D1, D7 = date(2026, 11, 1), date(2026, 11, 7)
 CTX = RequestContext("1234567890", "1112223333")
 
@@ -42,7 +42,7 @@ def test_differences_are_classified(engine, connector, tenant_a):
     _sync(engine, connector, tenant_a)
     connector.restate("1234567890", "112", date(2026, 11, 5), conversions=Decimal("9"))
     connector.restate("1234567890", "111", date(2026, 11, 6), cost_micros=1)
-    from mosaic_cp.connectors.base import CampaignDailyRow
+    from ads_monitor.connectors.base import CampaignDailyRow
     connector.put_row(CampaignDailyRow("1234567890", "113", D1, 1, 1, 1, Decimal(0), Decimal(0), "KRW"))
     rep = _report(engine, connector, tenant_a, sample_size=1000)  # all 70 stored values
     by = {(s.campaign_id, s.date, s.metric): s.category for s in rep.samples}
@@ -55,5 +55,5 @@ def test_differences_are_classified(engine, connector, tenant_a):
 def test_markdown_states_real_data_not_verified(engine, connector, tenant_a):
     _sync(engine, connector, tenant_a)
     md = render_markdown(_report(engine, connector, tenant_a))
-    assert REAL_DATA_PENDING in md and "**미완료**" in md
+    assert REAL_DATA_PENDING in md and "**no**" in md
     assert "Asia/Seoul" in md and "micros" in md

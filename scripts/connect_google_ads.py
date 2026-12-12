@@ -13,8 +13,8 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from mosaic_cp.config import get_settings
-from mosaic_cp.oauth_consent import ConsentError, run_consent
+from ads_monitor.config import get_settings
+from ads_monitor.oauth_consent import ConsentError, run_consent
 
 
 def main() -> int:

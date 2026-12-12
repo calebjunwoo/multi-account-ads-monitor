@@ -1,33 +1,33 @@
 # Reconciliation report — account 1234567890
 
-> **⚠ 실데이터 대조 미완료 (reference = mock). 실계정 연결(MCP-002) 승인 후 다시 생성해야 함.**
+> **⚠ Not yet reconciled against real data (reference = mock). Regenerate after a real account is connected.**
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 내부 account_id | `3f3748be-fb0e-4986-8d87-71c8b78e24df` |
-| 기간 (계정 현지 날짜) | 2026-11-01 ~ 2026-11-07 |
-| 타임존 | Asia/Seoul |
-| 통화 / 비용 단위 | KRW / micros (1 단위 = 1,000,000) |
-| 전환 정의 | `metrics.conversions` (계정의 기본 전환 액션, 데이터 기반 귀속 시 소수 가능) |
-| 기준(reference) 출처 | mock_google_ads (sample_connector, 1 restated day) |
-| 실데이터 대조 | **미완료** |
-| 생성 시각 (UTC) | 2026-11-21 12:50:30 |
-| 표본 수 | 30 |
+| Internal account_id | `3f3748be-fb0e-4986-8d87-71c8b78e24df` |
+| Period (account local dates) | 2026-11-01 to 2026-11-07 |
+| Time zone | Asia/Seoul |
+| Currency / cost unit | KRW / micros (1 unit = 1,000,000) |
+| Conversion definition | `metrics.conversions` (primary conversion actions; fractional under data-driven attribution) |
+| Reference source | mock_google_ads (sample_connector, 1 restated day) |
+| Reconciled with real data | **no** |
+| Generated (UTC) | 2026-11-21 12:50:30 |
+| Samples | 30 |
 
-## 요약
+## Summary
 
-| 분류 | 건수 | 의미 |
+| Category | Count | Meaning |
 |---|---:|---|
-| MATCH | 29 | 값 일치 |
-| ATTRIBUTION_RESTATEMENT | 1 | 전환/전환가치만 다름 — 귀속 모델·전환 지연으로 과거 날짜가 재진술된 경우가 흔함. lookback 재수집 후 재확인 |
-| CURRENCY_MISMATCH | 0 | 통화가 다름 — 계정 통화 설정 확인 |
-| MISSING_IN_REFERENCE | 0 | 우리 DB에만 있음 — 기준 리포트의 기간/타임존/필터 확인 |
-| MISSING_IN_DB | 0 | 기준에만 있음 — 동기화 누락 또는 창 밖 날짜 |
-| UNEXPLAINED | 0 | 비용/노출/클릭 차이 — 원인 미상, 조사 필요 |
+| MATCH | 29 | Values match |
+| ATTRIBUTION_RESTATEMENT | 1 | Only conversions or conversion value differ. Attribution models and conversion lag often restate past dates. Re-sync the lookback window and check again |
+| CURRENCY_MISMATCH | 0 | Currency differs. Check the account currency setting |
+| MISSING_IN_REFERENCE | 0 | Only in our DB. Check the reference report's date range, time zone and filters |
+| MISSING_IN_DB | 0 | Only in the reference. A missed sync or a date outside the window |
+| UNEXPLAINED | 0 | Cost, impressions or clicks differ. Cause unknown, needs investigation |
 
-## 표본
+## Samples
 
-| # | campaign | date | metric | stored | reference | 분류 | stored row id |
+| # | campaign | date | metric | stored | reference | category | stored row id |
 |---:|---|---|---|---:|---:|---|---|
 | 1 | 111 | 2026-11-01 | clicks | 180 | 180 | MATCH | `5e143aba-f97f-4102-bff2-b2f2914b6a73` |
 | 2 | 111 | 2026-11-01 | impressions | 4000 | 4000 | MATCH | `5e143aba-f97f-4102-bff2-b2f2914b6a73` |
@@ -60,8 +60,8 @@
 | 29 | 112 | 2026-11-07 | conversions | 4.500000 | 4.5 | MATCH | `0c03edae-9f45-454b-bd4f-ef2d6eb96401` |
 | 30 | 112 | 2026-11-07 | cost_micros | 31500000000 | 31500000000 | MATCH | `0c03edae-9f45-454b-bd4f-ef2d6eb96401` |
 
-## 차이가 나는 알려진 이유
+## Known reasons for differences
 
-- 날짜: `segments.date`는 계정 타임존 기준. UTC로 자른 리포트와 하루씩 어긋날 수 있음.
-- 전환: 귀속 모델·전환 지연 때문에 과거 날짜 값이 나중에 바뀜 → lookback 재수집 후 재대조.
-- 비용: micros 정수로 저장. 화면 표시는 통화 소수 자릿수로 반올림되므로 UI 값과 끝자리가 다를 수 있음.
+- Dates: `segments.date` uses the account time zone, so it can be a day off from a report cut in UTC.
+- Conversions: attribution and conversion lag change past dates later. Re-sync the lookback window and compare again.
+- Cost: stored as integer micros. The UI rounds to the currency's decimals, so the last digit can differ.

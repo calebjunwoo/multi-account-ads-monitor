@@ -4,13 +4,13 @@ from decimal import Decimal
 
 import pytest
 
-from mosaic_cp.connectors.base import RequestContext
-from mosaic_cp.connectors.google_ads import (
+from ads_monitor.connectors.base import RequestContext
+from ads_monitor.connectors.google_ads import (
     GoogleAdsReadOnlyConnector,
     campaign_daily_gaql,
     normalize_customer_id,
 )
-from mosaic_cp.errors import ConnectorError
+from ads_monitor.errors import ConnectorError
 
 
 def make(transport=None):
